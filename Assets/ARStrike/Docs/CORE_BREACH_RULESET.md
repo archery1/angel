@@ -13,7 +13,7 @@ This is the original AR STRIKE competitive ruleset. It borrows broad tactical-sh
 
 ## Round flow
 
-1. **Buy / loadout phase — 12 seconds.** Players select an unlocked weapon and may equip the one-hit vest if they own it.
+1. **Loadout phase — 12 seconds.** Players select one unlocked weapon and may equip the one-hit vest if they own it. The initial ruleset has no in-match cash economy; paid access is handled outside the match through verified entitlements.
 2. **Live round — up to 120 seconds.** Red attacks first; Blue defends. The attacking team can activate the Core at Site A or Site B.
 3. **Core activation — 4 seconds.** The player must remain in the interaction area and cannot fire while activating.
 4. **Core countdown — 35 seconds.** If the countdown expires, attackers win.
@@ -29,7 +29,8 @@ The first production implementation must define edge cases on the server: simult
 - The optional armor vest absorbs exactly one incoming hit in full, then breaks for the rest of that round. It does not regenerate and is not a second health bar.
 - Ammo is finite. Each successful shot consumes one round; an empty magazine cannot fire.
 - Reload transfers only existing reserve ammunition into the magazine. No reserve ammunition is created.
-- Weapon profiles have different roles; premium items must not be simple direct upgrades.
+- Weapon profiles have different roles: the free rifle is the reliable all-rounder, the free sidearm rewards precision, the premium carbine trades rate of fire for range and accuracy, the DMR trades sustained damage for long-range precision, and the SMG is specialized for close quarters.
+- Premium weapons are intended as sidegrades, not pay-to-win upgrades. No premium profile may exceed the free rifle's theoretical body-shot damage per second; longer range, tighter spread or handling must be balanced by rate of fire, magazine size or reload time.
 - Premium access is an entitlement, not a local Boolean in production. A trusted service validates receipts and the game server checks the entitlement before allowing an item in a match.
 
 ## Initial movement baseline

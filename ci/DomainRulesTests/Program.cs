@@ -83,8 +83,17 @@ internal static class Program
         Check(freeRifleA.StartingMagazineCount == 3, "Free Rifle A must start with three magazines");
         Check(freeRifleA.MagazineCapacity * freeRifleA.StartingMagazineCount == 180, "Free Rifle A must start with 180 rounds");
 
+        double freeRifleTheoreticalDps = freeRifleA.Damage * (double)freeRifleA.RoundsPerSecond;
+
         foreach (WeaponDefinition weapon in WeaponCatalog.All)
         {
+            if (weapon.Availability == WeaponAvailability.Premium)
+            {
+                double weaponTheoreticalDps = weapon.Damage * (double)weapon.RoundsPerSecond;
+                Check(weaponTheoreticalDps <= freeRifleTheoreticalDps,
+                    weapon.DisplayName + " must remain a role-based sidegrade, not a higher raw-DPS paid upgrade");
+            }
+
             Check(weapon.MagazineCapacity > 0, weapon.DisplayName + " must have a positive magazine capacity");
             Check(weapon.StartingMagazineCount > 0, weapon.DisplayName + " must have starting magazines");
             Check(weapon.Damage > 0, weapon.DisplayName + " must have positive damage");

@@ -15,7 +15,7 @@ namespace ARStrike.Core
         public const int RegulationRounds = 9;
         public const int RoundsToWin = 5;
         public const int SideSwitchAfterRound = 4;
-        public const float BuyPhaseSeconds = 12f;
+        public const float LoadoutPhaseSeconds = 12f;
         public const float RoundDurationSeconds = 120f;
         public const float PlantDurationSeconds = 4f;
         public const float CoreCountdownSeconds = 35f;
@@ -58,7 +58,7 @@ namespace ARStrike.Core
     {
         WaitingForPlayers = 0,
         Warmup = 1,
-        BuyPhase = 2,
+        LoadoutPhase = 2,
         LiveRound = 3,
         RoundOver = 4,
         MatchOver = 5

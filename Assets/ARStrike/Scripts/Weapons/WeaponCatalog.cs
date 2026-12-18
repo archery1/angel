@@ -63,13 +63,13 @@ namespace ARStrike.Weapons
 
             // Premium profiles use different roles rather than simple damage upgrades.
             new WeaponDefinition(WeaponId.PremiumRifleA, "Precision Carbine",
-                WeaponAvailability.Premium, WeaponFireMode.Automatic, 30, 4, 27, 7.2f, 2.25f, 65f, 0.85f),
+                WeaponAvailability.Premium, WeaponFireMode.Automatic, 30, 4, 22, 6.8f, 2.5f, 72f, 0.75f),
 
             new WeaponDefinition(WeaponId.PremiumRifleB, "Longshot DMR",
-                WeaponAvailability.Premium, WeaponFireMode.SemiAutomatic, 12, 5, 58, 1.65f, 2.45f, 100f, 0.22f),
+                WeaponAvailability.Premium, WeaponFireMode.SemiAutomatic, 12, 5, 56, 1.6f, 2.6f, 105f, 0.18f),
 
             new WeaponDefinition(WeaponId.PremiumRifleC, "Breach SMG",
-                WeaponAvailability.Premium, WeaponFireMode.Automatic, 32, 4, 18, 10.5f, 2.0f, 32f, 2.0f)
+                WeaponAvailability.Premium, WeaponFireMode.Automatic, 32, 4, 15, 9.5f, 1.95f, 28f, 2.2f)
         };
 
         public static IReadOnlyList<WeaponDefinition> All
