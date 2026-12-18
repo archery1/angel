@@ -65,7 +65,7 @@ read("Assets/ARStrike/Scripts/Combat/TrainingDummy.cs")
 read("Assets/ARStrike/Docs/CORE_BREACH_RULESET.md")
 read("Assets/ARStrike/Docs/NETWORKING_PLAN.md")
 read("ci/DomainRulesTests/ARStrike.DomainRulesTests.csproj")
-read("ci/DomainRulesTests/Program.cs")\nread("ci/DomainRulesTests/ARStrike.DomainRulesTests.csproj")\nread("ci/DomainRulesTests/Program.cs")
+read("ci/DomainRulesTests/Program.cs")
 
 source_files = list((ROOT / "Assets/ARStrike").rglob("*.cs"))
 assert source_files, "No C# source files found"
