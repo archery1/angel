@@ -10,6 +10,8 @@
     <Compile Include="../../Assets/ARStrike/Scripts/Match/MatchPlayerCount.cs" Link="MatchPlayerCount.cs" />
     <Compile Include="../../Assets/ARStrike/Scripts/Match/MatchTeamBalancer.cs" Link="MatchTeamBalancer.cs" />
     <Compile Include="../../Assets/ARStrike/Scripts/Match/MatchRoundRules.cs" Link="MatchRoundRules.cs" />
+    <Compile Include="../../Assets/ARStrike/Scripts/Match/CoreObjectiveState.cs" Link="CoreObjectiveState.cs" />
+    <Compile Include="../../Assets/ARStrike/Scripts/Match/CoreBreachMatchState.cs" Link="CoreBreachMatchState.cs" />
     <Compile Include="../../Assets/ARStrike/Scripts/Weapons/WeaponCatalog.cs" Link="WeaponCatalog.cs" />
     <Compile Include="../../Assets/ARStrike/Scripts/Weapons/WeaponAmmoState.cs" Link="WeaponAmmoState.cs" />
   </ItemGroup>

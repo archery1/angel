@@ -20,7 +20,8 @@
 - [x] Define 1v1 through 4v4 team format, best-of-9, side swap and round timing.
 - [x] Define Core activation/disarm and win conditions.
 - [x] Deterministic team-slot balancing rules.
-- [ ] Implement server-owned round state, Core A/B activation, disarm and score updates.
+- [x] Implement deterministic Core Breach match/objective state machines for phase timing, team sides, score, Core plant/disarm, detonation, elimination and round wins.
+- [ ] Wire Core Site A/B triggers and interaction controls into the Unity scene and connect the state machine to the server-authoritative NGO match component.
 - [ ] Add animation, sound cues, kill feed, spectator state and reconnect handling.
 
 ## Phase 3 — Online multiplayer

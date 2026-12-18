@@ -45,4 +45,4 @@ These are initial tuning values, not immutable design decisions. They should be 
 
 ## Practice scene
 
-The generated Unity scene is a greybox training range with cover lanes, two visible site markers, a local first-person player, a runtime touch HUD and respawning static practice targets. It is not yet a full Core Breach match: the objective interaction, online lobby and server-authoritative combat are separate milestones.
+The generated Unity scene is a greybox training range with cover lanes, two visible site markers, a local first-person player, a runtime touch HUD and respawning static practice targets. The Core objective and match flow now exist as deterministic, C#-tested domain state machines, but they are not yet wired to the scene's interaction controls or the online server. The practice scene is not yet a full Core Breach match.

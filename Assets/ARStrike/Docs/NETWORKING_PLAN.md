@@ -4,6 +4,13 @@
 
 AR STRIKE is a competitive first-person game. The client must never be authoritative for hit results, health, armor consumption, ammo grants, team assignment, match outcomes, premium entitlements or objective completion.
 
+## Current deterministic gameplay rules
+
+The repository includes pure C# domain models in `Assets/ARStrike/Scripts/Match`:
+- `CoreBreachMatchState` owns loadout/live/result phases, round timers, first-to-five scoring, side changes and elimination outcomes.
+- `CoreObjectiveState` owns plant, interruption, active countdown, disarm, detonation and deterministic boundary handling.
+- These models are exercised in the .NET CI test project. They are not yet wired to Unity world interactions or NGO NetworkVariables/RPCs; the server integration remains a required milestone.
+
 ## Unity game simulation
 
 Use Netcode for GameObjects for the 2–8 player GameObject-based match, with a server-authoritative topology:

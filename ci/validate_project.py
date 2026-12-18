@@ -22,6 +22,7 @@ assert "6000.7.1f1" in version, "Unexpected Unity Editor version"
 rules = read("Assets/ARStrike/Scripts/Core/GameRules.cs")
 assert "MinPlayersPerMatch = 2" in rules and "MaxPlayersPerMatch = 8" in rules
 assert "RegulationRounds = 9" in rules and "RoundsToWin = 5" in rules
+assert "LoadoutPhaseSeconds = 12f" in rules and "RoundResultSeconds = 4f" in rules
 
 catalog = read("Assets/ARStrike/Scripts/Weapons/WeaponCatalog.cs")
 assert catalog.count("new WeaponDefinition(") == 5, "Exactly five weapon balance profiles are required"
@@ -57,8 +58,14 @@ assert "Core_Site_A" in builder and "Core_Site_B" in builder
 
 team_balancer = read("Assets/ARStrike/Scripts/Match/MatchTeamBalancer.cs")
 round_rules = read("Assets/ARStrike/Scripts/Match/MatchRoundRules.cs")
+objective_rules = read("Assets/ARStrike/Scripts/Match/CoreObjectiveState.cs")
+match_state = read("Assets/ARStrike/Scripts/Match/CoreBreachMatchState.cs")
 assert "TryGetTeamForSlot" in team_balancer and "TryGetTeamSizes" in team_balancer
 assert "ShouldSwitchSides" in round_rules and "GetAttackingSide" in round_rules and "TryGetWinner" in round_rules
+for required in ("TryBeginPlant", "AdvancePlant", "TryBeginDisarm", "AdvanceActiveTime", "Detonated", "Disarmed"):
+    assert required in objective_rules, f"Missing Core objective rule: {required}"
+for required in ("StartMatch", "TryBeginPlant", "TryBeginDisarm", "TryResolveElimination", "CompleteRound"):
+    assert required in match_state, f"Missing match state rule: {required}"
 
 read("Assets/ARStrike/Scripts/Gameplay/ARStrikeGameBootstrap.cs")
 read("Assets/ARStrike/Scripts/Combat/TrainingDummy.cs")
@@ -72,5 +79,5 @@ source_files = list((ROOT / "Assets/ARStrike").rglob("*.cs"))
 assert source_files, "No C# source files found"
 assert all(path.stat().st_size > 0 for path in source_files), "An empty C# source file was found"
 
-print(f"Validated {len(source_files)} C# files, Unity package baseline, five weapon profiles, ammo consumption/reload, mobile controls, team rules and Core Breach documentation.")
+print(f"Validated {len(source_files)} C# files, Unity package baseline, five weapon profiles, ammo/reload, mobile controls, team rules, Core objective and match state machines.")
 print("This is repository/source validation only; Unity compilation, Android device testing, multiplayer and Cloudflare deployment remain separate release gates.")

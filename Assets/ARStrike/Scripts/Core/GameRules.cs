@@ -20,6 +20,7 @@ namespace ARStrike.Core
         public const float PlantDurationSeconds = 4f;
         public const float CoreCountdownSeconds = 35f;
         public const float DisarmDurationSeconds = 6f;
+        public const float RoundResultSeconds = 4f;
 
         public const float WalkSpeed = 4.5f;
         public const float CrouchSpeed = 2.1f;

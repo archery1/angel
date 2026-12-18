@@ -13,6 +13,8 @@ The repository now contains:
 - Free Rifle A starts with 3 × 60-round magazines (60 loaded + 120 reserve).
 - Respawning practice targets.
 - Core Breach rules and team balancing definitions for 2–8 players.
+- Deterministic Core Breach match/objective state machines for loadout/live/result phases, 9-round scoring, side swaps, plant/disarm countdowns, detonation and elimination outcomes.
+- .NET CI tests for team sizes, round flow, objective timing, 180-round ammo consumption/reload and premium weapon DPS parity.
 
 ## Build the practice scene
 
@@ -22,7 +24,7 @@ The repository now contains:
 4. Open Assets/ARStrike/Scenes/ARStrike_Prototype.unity and press Play.
 5. In Editor, use WASD, hold right mouse button to look, left mouse button to fire, R to reload, Ctrl to crouch and Space to jump. On Android, use the on-screen joystick, drag-look surface and action controls.
 
-The runtime scene generator creates a greybox training range and practice targets. It is a gameplay prototype, not a finished production map or complete competitive match.
+The runtime scene generator creates a greybox training range and practice targets. The Core Breach state machines are tested as a pure C# rules layer, but actual site interaction, online match orchestration and server-authoritative combat are not yet connected. This is a gameplay prototype, not a finished production map or complete competitive match.
 
 ## Competitive rules
 
