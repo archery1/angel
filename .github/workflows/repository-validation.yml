@@ -13,7 +13,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Validate Unity project files
+      - name: Validate Unity project files and ammunition rules
         run: |
           python3 - <<'PY'
           import json
@@ -35,13 +35,23 @@ jobs:
 
           rules = root / "Assets/ARStrike/Scripts/Core/GameRules.cs"
           vest = root / "Assets/ARStrike/Scripts/Combat/ArmorVest.cs"
+          ammo = root / "Assets/ARStrike/Scripts/Weapons/WeaponAmmoState.cs"
+          catalog = root / "Assets/ARStrike/Scripts/Weapons/WeaponCatalog.cs"
           assert rules.is_file(), "GameRules.cs is missing"
           assert vest.is_file(), "ArmorVest.cs is missing"
+          assert ammo.is_file(), "WeaponAmmoState.cs is missing"
+          assert catalog.is_file(), "WeaponCatalog.cs is missing"
+
+          ammo_source = ammo.read_text(encoding="utf-8")
+          catalog_source = catalog.read_text(encoding="utf-8")
+          assert "TryConsumeRound()" in ammo_source, "Round consumption method is missing"
+          assert "TryReload()" in ammo_source, "Reload method is missing"
+          assert 'WeaponAvailability.Free, 60, 3' in catalog_source, "Free Rifle A must start with three 60-round magazines"
 
           source_files = list((root / "Assets/ARStrike").rglob("*.cs"))
           assert source_files, "No C# source files found"
           assert all(path.stat().st_size > 0 for path in source_files), "An empty C# source file was found"
 
-          print(f"Validated {len(source_files)} C# files and Unity project configuration.")
+          print(f"Validated {len(source_files)} C# files, Unity project configuration, and Free Rifle A ammunition profile.")
           print("Note: this workflow does not compile Unity scripts or run the Unity Editor.")
           PY
