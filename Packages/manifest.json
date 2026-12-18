@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "com.unity.netcode.gameobjects": "3.3.0"
+  }
+}

@@ -1,0 +1,47 @@
+name: Repository validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate-project-structure:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate Unity project files
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path(".")
+          manifest_path = root / "Packages" / "manifest.json"
+          version_path = root / "ProjectSettings" / "ProjectVersion.txt"
+
+          assert manifest_path.is_file(), "Packages/manifest.json is missing"
+          assert version_path.is_file(), "ProjectSettings/ProjectVersion.txt is missing"
+
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          dependencies = manifest.get("dependencies", {})
+          assert dependencies.get("com.unity.netcode.gameobjects") == "3.3.0", "Unexpected Netcode package version"
+
+          version_text = version_path.read_text(encoding="utf-8")
+          assert "6000.7.1f1" in version_text, "Unexpected Unity Editor version"
+
+          rules = root / "Assets/ARStrike/Scripts/Core/GameRules.cs"
+          vest = root / "Assets/ARStrike/Scripts/Combat/ArmorVest.cs"
+          assert rules.is_file(), "GameRules.cs is missing"
+          assert vest.is_file(), "ArmorVest.cs is missing"
+
+          source_files = list((root / "Assets/ARStrike").rglob("*.cs"))
+          assert source_files, "No C# source files found"
+          assert all(path.stat().st_size > 0 for path in source_files), "An empty C# source file was found"
+
+          print(f"Validated {len(source_files)} C# files and Unity project configuration.")
+          print("Note: this workflow does not compile Unity scripts or run the Unity Editor.")
+          PY
