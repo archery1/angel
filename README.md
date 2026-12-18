@@ -1,35 +1,37 @@
 # AR STRIKE
 
-Android-first multiplayer action game project.
+Android-first tactical team shooter project. The first designed mode is **Core Breach**, an original 1v1–4v4 round-based objective mode.
 
-## Repository status
+## Current repository capability
 
-This repository is being initialized from a clean starting point. The current commit contains the project specification and Unity project skeleton; it is **not yet a playable or tested game build**.
+The repository now contains:
+- Unity 6 project baseline and Netcode for GameObjects dependency.
+- A generated greybox arena with two objective-site markers and cover lanes.
+- A runtime first-person practice player with mobile movement, drag-look, fire, reload, crouch and jump controls.
+- A finite-ammunition hitscan prototype with weapon cadence, range, spread and reload timing.
+- Five fictional weapon balance profiles: two free and three premium-locked.
+- Free Rifle A starts with 3 × 60-round magazines (60 loaded + 120 reserve).
+- Respawning practice targets.
+- Core Breach rules and team balancing definitions for 2–8 players.
 
-## Baseline game rules
+## Build the practice scene
 
-- Match size: 2–8 players.
-- Weapons: 2 free weapon choices and 3 premium-locked choices.
-- Armor vest: absorbs exactly one incoming hit, then becomes unavailable until reset for a new round.
-- Android is the first target platform.
+1. Open this repository with Unity Editor **6000.7.1f1**.
+2. Allow Package Manager to resolve Packages/manifest.json.
+3. Select **AR STRIKE > Generate Prototype Arena Scene**.
+4. Open Assets/ARStrike/Scenes/ARStrike_Prototype.unity and press Play.
+5. In Editor, use WASD, hold right mouse button to look, left mouse button to fire, R to reload, Ctrl to crouch and Space to jump. On Android, use the on-screen joystick, drag-look surface and action controls.
 
-Premium unlocks are represented as catalog availability only. No payment provider, purchase flow, or real-money transaction has been implemented.
+The runtime scene generator creates a greybox training range and practice targets. It is a gameplay prototype, not a finished production map or complete competitive match.
 
-## Technical baseline
+## Competitive rules
 
-- Unity Editor: **6000.7.1f1**.
-- Multiplayer package: **Netcode for GameObjects 3.3.0**.
-- Runtime code is kept separate from Unity Editor tooling.
-- Multiplayer sessions, matchmaking, synchronization, mobile controls, and production builds are not implemented yet.
+See Assets/ARStrike/Docs/CORE_BREACH_RULESET.md.
 
-## Create the prototype arena
+## Multiplayer architecture
 
-After opening this folder as a Unity project, use:
+See Assets/ARStrike/Docs/NETWORKING_PLAN.md. Unity Netcode must own competitive movement and combat results. Cloudflare Durable Objects are reserved for lobby/matchmaking coordination, not high-frequency authoritative FPS simulation.
 
-`AR STRIKE > Generate Prototype Arena Scene`
+## Important status
 
-This creates a simple greybox arena scene and adds it to Build Settings.
-
-## Important limitation
-
-GitHub stores and versions the project files. It does not run the Unity Editor or provide a live 3D game preview. The repository validation workflow checks project structure and configuration, not Unity compilation or gameplay.
+The repository workflow checks project configuration and expected source files. It does **not** run the Unity Editor, compile the Unity C# assemblies, produce an APK, connect real players or deploy Cloudflare services. Those release gates remain open until the required Unity build environment and service configuration are available.

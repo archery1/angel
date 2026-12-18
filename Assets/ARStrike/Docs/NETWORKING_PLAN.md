@@ -1,25 +1,39 @@
-# Multiplayer implementation plan
+# Multiplayer and backend architecture
 
-## Current state
+## Required authority boundary
 
-The repository includes Netcode for GameObjects as a Unity package dependency and a small session-state enum. No NetworkManager, transport configuration, lobby service, relay, server, matchmaking, or synchronized gameplay is wired yet.
+AR STRIKE is a competitive first-person game. The client must never be authoritative for hit results, health, armor consumption, ammo grants, team assignment, match outcomes, premium entitlements or objective completion.
 
-## Requirements
+## Unity game simulation
 
-- Match capacity must be enforced between 2 and 8 players.
-- The authoritative match owner/server must validate player joins and gameplay events.
-- Clients must not decide their own damage, premium entitlements, or vest-consumption results.
-- Player movement, match phase, health, equipment, and vest state must be synchronized.
-- Disconnect and reconnect behavior must be explicit and tested.
+Use Netcode for GameObjects for the 2–8 player GameObject-based match, with a server-authoritative topology:
+- Clients send input/intent; the server simulates accepted movement and validates firing, hit distance, fire cadence, ammunition, reloads, damage, vest consumption and objective interactions.
+- Persistent state (health, ammo, team, round phase, score, objective state) is synchronized with NetworkVariables.
+- Short-lived events (shot effects, hit confirmation, round announcements) use RPCs.
+- Player spawn/despawn and ownership changes are server-controlled.
+- A dedicated server is the production target. A host session may be used for development only and must be clearly marked as less resistant to host advantage.
 
-## Topology decision
+Unity's current competitive multiplayer quickstart follows the same core pattern: clients submit input while gameplay-relevant movement is calculated on the server. NGO's server-authoritative ownership model keeps spawning and state changes under server control.
 
-The initial integration should compare:
-1. Host-client sessions for a low-cost prototype.
-2. Dedicated authoritative servers for production fairness and availability.
+## Cloudflare responsibilities
 
-Do not commit to a relay provider or paid hosting model until latency, expected concurrent users, operating cost, and target regions have been reviewed.
+Use Cloudflare Durable Objects for coordination, not the high-frequency FPS simulation:
+- One Durable Object per room/matchmaking ticket group, never one global room actor.
+- Queue joining, party reservation, ready state, room capacity (2–8), balanced team assignment, session metadata, and reconnect reservation.
+- WebSocket messages are for lobby/presence/control events, not a replacement for the Unity game transport or authoritative 30/60 Hz hit simulation.
+- Persist important room state before broadcasting; restore connection metadata after hibernation.
+- Rate-limit joins and validate short-lived signed session tickets before accepting player identity.
 
-## Security note
+A Cloudflare Worker / Durable Object dedicated to AR STRIKE has not yet been deployed. Existing unrelated Workers must not be repurposed or overwritten.
 
-A client-side premium flag is only a prototype gate. Production premium unlocks must be verified by a trusted backend or platform receipt-validation flow. The client must never be treated as the source of truth for purchases or competitive combat outcomes.
+## Production prerequisites not yet configured
+
+- Unity Gaming Services identity/session/Relay or a dedicated-server hosting provider.
+- A server build and deployment environment with health checks and region selection.
+- Short-lived signed join tickets and trusted purchase-entitlement verification.
+- Cloudflare Worker name, Durable Object namespace migration, secrets and deployment route.
+- Reconnect, packet-loss, latency, anti-cheat and load tests.
+
+## Why this split
+
+Netcode for GameObjects is appropriate for smaller GameObject-based matches. Cloudflare Durable Objects are appropriate for consistent room coordination and long-lived WebSocket presence. Neither the Worker nor a lobby Durable Object should decide a competitive hit by trusting a client-reported target or damage number.

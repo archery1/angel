@@ -13,45 +13,18 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Validate Unity project files and ammunition rules
-        run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-          root = Path(".")
-          manifest_path = root / "Packages" / "manifest.json"
-          version_path = root / "ProjectSettings" / "ProjectVersion.txt"
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
 
-          assert manifest_path.is_file(), "Packages/manifest.json is missing"
-          assert version_path.is_file(), "ProjectSettings/ProjectVersion.txt is missing"
+      - name: Run C# domain rules tests
+        run: dotnet run --project ci/DomainRulesTests/ARStrike.DomainRulesTests.csproj --configuration Release
 
-          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-          dependencies = manifest.get("dependencies", {})
-          assert dependencies.get("com.unity.netcode.gameobjects") == "3.3.0", "Unexpected Netcode package version"
-
-          version_text = version_path.read_text(encoding="utf-8")
-          assert "6000.7.1f1" in version_text, "Unexpected Unity Editor version"
-
-          rules = root / "Assets/ARStrike/Scripts/Core/GameRules.cs"
-          vest = root / "Assets/ARStrike/Scripts/Combat/ArmorVest.cs"
-          ammo = root / "Assets/ARStrike/Scripts/Weapons/WeaponAmmoState.cs"
-          catalog = root / "Assets/ARStrike/Scripts/Weapons/WeaponCatalog.cs"
-          assert rules.is_file(), "GameRules.cs is missing"
-          assert vest.is_file(), "ArmorVest.cs is missing"
-          assert ammo.is_file(), "WeaponAmmoState.cs is missing"
-          assert catalog.is_file(), "WeaponCatalog.cs is missing"
-
-          ammo_source = ammo.read_text(encoding="utf-8")
-          catalog_source = catalog.read_text(encoding="utf-8")
-          assert "TryConsumeRound()" in ammo_source, "Round consumption method is missing"
-          assert "TryReload()" in ammo_source, "Reload method is missing"
-          assert 'WeaponAvailability.Free, 60, 3' in catalog_source, "Free Rifle A must start with three 60-round magazines"
-
-          source_files = list((root / "Assets/ARStrike").rglob("*.cs"))
-          assert source_files, "No C# source files found"
-          assert all(path.stat().st_size > 0 for path in source_files), "An empty C# source file was found"
-
-          print(f"Validated {len(source_files)} C# files, Unity project configuration, and Free Rifle A ammunition profile.")
-          print("Note: this workflow does not compile Unity scripts or run the Unity Editor.")
-          PY
+      - name: Validate Unity project and gameplay sources
+        run: python3 ci/validate_project.py

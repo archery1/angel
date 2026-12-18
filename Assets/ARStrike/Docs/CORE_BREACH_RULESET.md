@@ -1,0 +1,47 @@
+# AR STRIKE — Core Breach ruleset
+
+This is the original AR STRIKE competitive ruleset. It borrows broad tactical-shooter conventions (rounds, two teams, objective pressure and controlled weapon roles) without copying Counter-Strike maps, art, names, economy values or proprietary assets.
+
+## Match format
+
+- Match size: 2–8 players, split into Blue and Red teams (1v1 through 4v4). Team sizes may differ by one player in odd-sized lobbies; alternating slots keep them balanced.
+- Regulation: best of 9 rounds; first team to 5 round wins takes the match.
+- Side swap: after round 4, teams exchange attacking and defending roles.
+- No respawns during a live competitive round.
+- Team assignment alternates by lobby slot, then the server validates and finalizes teams. Blue receives the extra slot in an odd-sized lobby.
+- Friendly fire is disabled in the initial ruleset to make small mobile matches easier to read.
+
+## Round flow
+
+1. **Buy / loadout phase — 12 seconds.** Players select an unlocked weapon and may equip the one-hit vest if they own it.
+2. **Live round — up to 120 seconds.** Red attacks first; Blue defends. The attacking team can activate the Core at Site A or Site B.
+3. **Core activation — 4 seconds.** The player must remain in the interaction area and cannot fire while activating.
+4. **Core countdown — 35 seconds.** If the countdown expires, attackers win.
+5. **Disarm — 6 seconds.** Defenders must remain in the interaction area; taking damage or leaving cancels progress.
+6. **Round result.** Attackers win by successful activation followed by countdown expiry, or by eliminating all defenders. Defenders win by disarming the Core, eliminating all attackers before activation, or surviving the round timer before a successful activation.
+
+The first production implementation must define edge cases on the server: simultaneous elimination and activation, player disconnect during activation, overtime policy if a future mode has a tied score, and round reset ordering.
+
+## Combat and equipment
+
+- Base health: 100.
+- No passive health regeneration during a live round.
+- The optional armor vest absorbs exactly one incoming hit in full, then breaks for the rest of that round. It does not regenerate and is not a second health bar.
+- Ammo is finite. Each successful shot consumes one round; an empty magazine cannot fire.
+- Reload transfers only existing reserve ammunition into the magazine. No reserve ammunition is created.
+- Weapon profiles have different roles; premium items must not be simple direct upgrades.
+- Premium access is an entitlement, not a local Boolean in production. A trusted service validates receipts and the game server checks the entitlement before allowing an item in a match.
+
+## Initial movement baseline
+
+- Tactical walk speed: 4.5 m/s.
+- Crouch speed: 2.1 m/s.
+- No sprint in competitive mode; movement audio and animation must eventually make footsteps readable.
+- Jump height: 1.1 m. Airborne accuracy is penalized; crouching while stationary improves precision.
+- Movement and camera input are separated so touch controls can be tuned without changing server movement rules.
+
+These are initial tuning values, not immutable design decisions. They should be play-tested on Android devices at 30 and 60 FPS before being called balanced.
+
+## Practice scene
+
+The generated Unity scene is a greybox training range with cover lanes, two visible site markers, a local first-person player, a runtime touch HUD and respawning static practice targets. It is not yet a full Core Breach match: the objective interaction, online lobby and server-authoritative combat are separate milestones.

@@ -1,47 +1,44 @@
 # AR STRIKE development roadmap
 
 ## Phase 0 — Repository foundation
+- [x] Unity project skeleton and package manifest.
+- [x] 2–8 player rules, two free and three premium weapon slots.
+- [x] One-hit vest component.
+- [x] Greybox arena generator and repository validation.
 
-- [x] Create a clean Unity project structure.
-- [x] Record the 2–8 player match rule.
-- [x] Record two free and three premium weapon slots.
-- [x] Implement the one-hit armor-vest rule as a local prototype component.
-- [x] Add an Editor tool that generates a greybox arena scene.
-- [x] Add repository structure/configuration validation.
+## Phase 1 — Offline Android gameplay prototype
+- [x] First-person CharacterController movement and camera aim.
+- [x] Runtime mobile HUD with movement joystick, drag-look, fire, reload, crouch and jump.
+- [x] Finite ammo, fire cadence, hitscan range, movement spread and reload timing.
+- [x] Free Rifle A: three 60-round magazines (180 rounds at match start).
+- [x] Five distinct fictional weapon balance profiles.
+- [x] Respawning practice targets and generated greybox arena.
+- [ ] Unity Editor compilation and actual Android device play-test.
+- [ ] Tune touch sensitivity, performance and HUD layout on multiple screen sizes.
 
-## Phase 1 — Playable offline prototype
+## Phase 2 — Core Breach match loop
+- [x] Define 1v1 through 4v4 team format, best-of-9, side swap and round timing.
+- [x] Define Core activation/disarm and win conditions.
+- [x] Deterministic team-slot balancing rules.
+- [ ] Implement server-owned round state, Core A/B activation, disarm and score updates.
+- [ ] Add animation, sound cues, kill feed, spectator state and reconnect handling.
 
-- [ ] Create the Android player bootstrap and touch controls.
-- [ ] Add player movement, camera control, and spawn handling.
-- [ ] Add a basic match start/end loop.
-- [ ] Add a local weapon firing and reload prototype.
-- [ ] Add a small, optimized test arena.
-- [ ] Verify on a real Android device.
+## Phase 3 — Online multiplayer
+- [x] Select server-authoritative NGO architecture.
+- [x] Define Cloudflare Durable Object responsibilities for matchmaking and room coordination.
+- [ ] Configure Unity Transport, Lobby/Relay or dedicated server hosting.
+- [ ] Create network player prefabs and secure server-side hit validation.
+- [ ] Sync movement, health, ammo, team, vest and match phase.
+- [ ] Build a new AR STRIKE Cloudflare matchmaking Worker and Durable Object; do not modify unrelated Workers.
+- [ ] Test 2–8 concurrent clients, packet loss, latency and disconnect recovery.
 
-## Phase 2 — Online multiplayer
-
-- [ ] Select and document the lobby/relay or server-hosting topology.
-- [ ] Implement host creation and client joining.
-- [ ] Enforce the 2–8 player limit on the authoritative side.
-- [ ] Synchronize player state, movement, match state, health, and vest use.
-- [ ] Handle disconnects, reconnects, and host loss.
-- [ ] Test latency, packet loss, and concurrent sessions.
-
-## Phase 3 — Combat and inventory
-
-- [ ] Implement the five weapon definitions and their distinct balancing data.
-- [ ] Make the first two weapons available without a purchase.
-- [ ] Keep the other three locked until a verified entitlement is provided.
-- [ ] Implement authoritative hit validation, reload, and ammunition rules.
-- [ ] Ensure the vest absorbs one hit only and cannot be reused in the same round.
-
-## Phase 4 — Android delivery
-
-- [ ] Configure Android package identity, icons, orientation, and permissions.
-- [ ] Optimize memory, graphics, network traffic, and battery use.
-- [ ] Add crash reporting and privacy disclosures where required.
-- [ ] Produce a signed Android build and test installation/update behavior.
+## Phase 4 — Inventory and Android release
+- [ ] Connect verified purchase entitlements for three premium weapons and armor vest.
+- [ ] Define transparent prices and restore-purchase handling.
+- [ ] Configure Android package identity, signing, icons, orientation and privacy disclosures.
+- [ ] Produce signed Android build and verify install/update behavior.
+- [ ] Device QA, crash reporting, anti-cheat review and store submission.
 
 ## Release gate
 
-A feature is not marked complete until it has passed its relevant automated checks and, where needed, a real gameplay/device test. A successful repository workflow is not proof that the Unity project compiles or that multiplayer works.
+A feature is not complete until it passes its relevant automated checks and, where required, Unity compilation, network simulation or a real Android device test. Repository validation is not proof of a playable build or a functioning online service.
