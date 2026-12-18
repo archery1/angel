@@ -11,5 +11,6 @@
     <Compile Include="../../Assets/ARStrike/Scripts/Match/MatchTeamBalancer.cs" Link="MatchTeamBalancer.cs" />
     <Compile Include="../../Assets/ARStrike/Scripts/Match/MatchRoundRules.cs" Link="MatchRoundRules.cs" />
     <Compile Include="../../Assets/ARStrike/Scripts/Weapons/WeaponCatalog.cs" Link="WeaponCatalog.cs" />
+    <Compile Include="../../Assets/ARStrike/Scripts/Weapons/WeaponAmmoState.cs" Link="WeaponAmmoState.cs" />
   </ItemGroup>
 </Project>
