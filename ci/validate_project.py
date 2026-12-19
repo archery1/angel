@@ -150,8 +150,8 @@ for required in ("export class QueueCoordinator", "export class MatchRoom",
                  "releaseMatch(matchId)", "registerServer(matchId, address, port)",
                  "heartbeatServer(matchId)", "getServerEndpoint(matchId)",
                  "getNextUnassignedMatch(workerId)", "server_claims", "lease_until",
-                 "serverRegistrationRoute", "register|heartbeat",
-                 "/internal/servers/next-match", "validPublicServerAddress"):
+                 "serverRegistrationRoute", "register|heartbeat", "nextMatchRoute",
+                 "getNextUnassignedMatch(workerId)", "validPublicServerAddress"):
     assert required in worker, f"Missing matchmaking Worker security feature: {required}"
 
 worker_config = json.loads(read("cloudflare/ar-strike-matchmaking/wrangler.jsonc"))

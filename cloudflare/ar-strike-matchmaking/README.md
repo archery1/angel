@@ -40,7 +40,7 @@ The server registration and heartbeat endpoints accept the JSON bodies below:
     POST /internal/tickets/consume
     POST /internal/matches/{matchId}/close
 
-Queue routes and the pending-server allocator require MATCHMAKING_SERVICE_TOKEN. Server registration, heartbeat, ticket consumption and match closure require GAME_SERVER_SERVICE_TOKEN. The pending-server allocator requires a stable workerId. It grants a 45-second per-match lease; repeat the poll with the same workerId to renew while provisioning. A second allocator cannot claim the same room until that lease expires.
+Queue routes and the pending-server allocator require MATCHMAKING_SERVICE_TOKEN. Server registration, heartbeat, ticket consumption and match closure require GAME_SERVER_SERVICE_TOKEN. The pending-server allocator requires a stable workerId. It grants a 45-second per-match lease; repeat the poll with the same workerId to renew while provisioning. A second allocator cannot claim the same room until that lease expires. Use one stable workerId per fleet-manager process or region.
 
 Supported regions are **eu**, **us**, and **asia**; supported mode is **core-breach**.
 
