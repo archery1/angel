@@ -304,3 +304,27 @@ assert all(path.stat().st_size > 0 for path in source_files), "An empty C# sourc
 
 print(f"Validated {len(source_files)} C# files, NGO/Transport package versions, weapon/ammo rules, Core Breach state machines, authenticated ticket approval and Cloudflare matchmaking contracts.")
 print("This is repository/source validation only; Unity Editor compilation, scene/prefab generation, Android device testing and public dedicated-server connectivity remain separate release gates.")
+
+
+// Mobile input lifecycle and multi-touch regression guards.
+joystick = read("Assets/ARStrike/Scripts/UI/VirtualJoystick.cs")
+for required in ("OnApplicationFocus", "OnApplicationPause", "ResetInputState",
+                 "activePointerId = int.MinValue", "Value = Vector2.zero"):
+    assert required in joystick, f"Missing mobile joystick cancellation behavior: {required}"
+
+mobile_button = read("Assets/ARStrike/Scripts/UI/MobileActionButton.cs")
+for required in ("activePointerId = eventData.pointerId",
+                 "eventData.pointerId == activePointerId",
+                 "OnApplicationFocus", "OnApplicationPause",
+                 "activePointerId = int.MinValue"):
+    assert required in mobile_button, f"Missing offline mobile button input guard: {required}"
+
+network_hud = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMobileHud.cs")
+network_button_start = network_hud.rfind("public sealed class ARStrikeNetworkActionButton")
+assert network_button_start >= 0, "Missing multiplayer mobile action button component"
+network_button = network_hud[network_button_start:]
+for required in ("activePointerId = eventData.pointerId",
+                 "eventData.pointerId == activePointerId",
+                 "OnApplicationFocus", "OnApplicationPause",
+                 "activePointerId = int.MinValue"):
+    assert required in network_button, f"Missing multiplayer mobile button input guard: {required}"
