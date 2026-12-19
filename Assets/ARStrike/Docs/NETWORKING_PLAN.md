@@ -14,7 +14,7 @@ The current network code is a prototype integration layer. It is not a security-
 - **ARStrikeUnityAuthentication** and **ARStrikeMatchmakingClient**: initialize Unity Services, recover/sign in an anonymous player identity, validate the ID token in Cloudflare, join the regional queue and start the UDP client only after a one-time ticket is returned.
 - **ARStrikeNetworkBootstrap**: direct UDP startup. Production dedicated-server connections now fail closed unless the connection carries a match-scoped ticket that is consumed by the trusted Worker. The local Host bypass exists only in Editor/Development builds.
 - **ARStrikeJoinTicketPayload**: versioned, bounded connection payload DTO. The client obtains a ticket from a trusted matchmaking backend and passes it through SetJoinTicket or the development command-line path. At match end, the mobile HUD presents the final score and a Find Next Match action; the client waits for the server to close the previous room and release its queue entry before obtaining a new ticket and reconnecting.
-- **cloudflare/ar-strike-matchmaking**: dedicated Worker source, Wrangler config, queue coordinator and per-match ticket room.
+- **cloudflare/ar-strike-matchmaking**: dedicated Worker source, Wrangler config, queue coordinator, per-match ticket room, endpoint heartbeat tracking and allocator lease recovery. The provider-neutral Docker fleet-manager source and tests live under **fleet-manager/**.
 
 ## Matchmaking and ticket security
 
@@ -28,7 +28,7 @@ The Worker has separate service credentials:
 - **MATCHMAKING_SERVICE_TOKEN** for the upstream identity/matchmaking backend.
 - **GAME_SERVER_SERVICE_TOKEN** for the Unity dedicated-server process.
 
-The Unity client uses Unity Authentication SDK 3.8.0 and sends its short-lived access/ID token to the Worker. The Unity server reads ARSTRIKE_GAME_SERVER_TOKEN only from its process environment. When the authoritative match reaches MatchOver, the server closes the Worker match room, revokes unused tickets and releases all queue slots. This permits players to search again after the match instead of remaining stuck in a completed queue record. The value is not serialized into the scene, Inspector, Android package, or source repository. On each connection request, Unity validates the bounded JSON payload and expected match ID, marks the connection pending, and asks the Worker to consume the ticket. An unavailable validator, missing token, expired ticket, wrong match or replay is rejected.
+The Unity client uses Unity Authentication SDK 3.8.0 and sends its short-lived access/ID token to the Worker. The Unity server reads ARSTRIKE_GAME_SERVER_TOKEN and ARSTRIKE_SERVER_LEASE_TOKEN only from its process environment. Ticket-consumption and match-closure requests require both the shared server service credential and the current match-scoped lease token. The MatchRoom compares the SHA-256 lease digest with the latest assignment; ticket consumption also includes that digest in the conditional SQL update, while match closure validates the assignment inside the same synchronous transaction that closes the room. A fenced server receives HTTP 409 and cannot consume tickets or close a reassigned match. When the authoritative match reaches MatchOver, the server closes the Worker match room, revokes unused tickets and releases all queue slots. The value is not serialized into the scene, Inspector, Android package, or source repository. On each connection request, Unity validates the bounded JSON payload and expected match ID, marks the connection pending, and asks the Worker to consume the ticket. An unavailable validator, missing token, expired ticket, wrong match, stale server lease or replay is rejected.
 
 The public queue endpoints accept a Unity Authentication ID/access token, verify its RS256 signature against Unity's JWKS (cached for eight hours), and check issuer, expiry, not-before, subject and the configured Unity project ID. The player ID is derived only from the verified JWT subject; a client-supplied player ID is ignored. The internal service-token routes remain available for trusted backend automation.
 
@@ -38,16 +38,16 @@ The public queue endpoints accept a Unity Authentication ID/access token, verify
 - **Dedicated server**: launch a server process with ARSTRIKE_GAME_SERVER_TOKEN and ARSTRIKE_SERVER_LEASE_TOKEN set, plus --ar-server --ar-match-id=MATCH_ID --ar-port=7777. The lease token is issued by the fleet allocator for this exact match; it is not a global credential.
 - **Client**: obtain matchId and joinTicket from the trusted matchmaker, then call SetJoinTicket(matchId, joinTicket) before StartClient(). QA builds can also pass --ar-client --ar-address=SERVER_IP --ar-port=7777 --ar-match-id=MATCH_ID --ar-ticket=OPAQUE_TICKET.
 
-The direct Unity Transport path uses UDP. DNS/host firewall and router rules must expose the configured UDP port.
+The direct Unity Transport path uses UDP. DNS/host firewall and router rules must expose the configured UDP port. The allocator treats an endpoint as healthy only while its heartbeat is no more than 30 seconds old. When a previously registered endpoint goes stale, the allocator rotates the lease token immediately, even before the 45-second claim lease expires; the old process is fenced and outstanding unused join tickets are revoked.
 
 ## Remaining production work
 
-1. Link the Unity project in the Unity Dashboard and set the matching UNITY_PROJECT_ID Worker binding. The first client identity currently uses Unity anonymous sign-in; add platform account linking and account-recovery flows before public release.
-2. Provision a real public UDP dedicated-server fleet and a fleet manager. The manager must poll /internal/servers/next-match with a stable workerId, keep the returned serverLeaseToken private and pass it as ARSTRIKE_SERVER_LEASE_TOKEN to the exact match process, along with ARSTRIKE_MATCH_ID, ARSTRIKE_GAME_SERVER_TOKEN, ARSTRIKE_PUBLIC_ADDRESS, ARSTRIKE_PUBLIC_PORT and ARSTRIKE_REGION.
-3. Complete the fleet manager's provider adapter, UDP reachability checks, capacity limits, reconnect tickets and graceful process lifecycle. The Worker now rotates a per-match lease token on takeover, revokes old join tickets and fences the previous server instance.
-4. Add premium weapon and vest entitlement verification from a trusted payment service.
-5. Add lag compensation, client prediction/reconciliation, rate limits, packet-loss/latency tests and security review.
-6. Compile the Unity project in Editor 6000.7.1f1, generate the scene/prefab, and run two- through eight-client sessions on Android devices.
+1. Link the Unity project in the Unity Dashboard and configure the exact UNITY_PROJECT_ID Worker binding. Set MATCHMAKING_SERVICE_TOKEN and GAME_SERVER_SERVICE_TOKEN through Cloudflare secrets; do not put them in source control or the Android client. Add platform account linking and account-recovery flows before public release.
+2. Deploy and verify the latest branch Worker source. The currently deployed Worker version predates the latest stale-endpoint and per-match lease protections; verify live health, authenticated queue, server registration/heartbeat, stale takeover, ticket consumption and match closure before enabling real matchmaking.
+3. Provision a real Linux host with Docker and public UDP ingress. Build the Unity Linux Dedicated Server into Build/LinuxServer, run the fleet manager with a stable workerId, and verify capacity limits, per-match UDP ports, health monitoring and graceful replacement on that host.
+4. Complete verified purchase entitlements for three premium weapons and the one-hit armor vest using the selected store's trusted receipt-verification service. The current gameplay source intentionally keeps premium equipment locked until server-side purchase validation exists.
+5. Add lag compensation, client prediction/reconciliation, reconnect policy, rate limits, packet-loss/latency tests, anti-cheat review and load testing.
+6. Compile the entire Unity project in Editor 6000.7.1f1, generate and inspect the scenes/prefabs, and run two- through eight-client sessions on Android devices before producing a signed release APK.
 
 ## Release boundaries
 
