@@ -46,6 +46,20 @@ assert "ammo.TryConsumeRound()" in weapon_controller
 assert "Physics.Raycast(" in weapon_controller and "definition.EffectiveRange" in weapon_controller
 assert "RequestReload()" in weapon_controller and "WaitForSeconds(definition.ReloadSeconds)" in weapon_controller
 assert weapon_controller.index("ammo.TryConsumeRound()") < weapon_controller.index("FireHitscan();"), "A shot must consume ammunition before applying its hit"
+assert "ReloadDuration" in weapon_controller, "Practice viewmodel needs the selected weapon reload duration"
+
+practice_viewmodel = read("Assets/ARStrike/Scripts/Player/ARStrikePracticeViewModel.cs")
+for required in ("Practice_Rifle_Free_Rifle_A", "Right_Sleeve", "Left_Sleeve",
+                 "Rifle_Receiver", "Rifle_Reflex_Optic", "Rifle_Magazine",
+                 "ShotFired += HandleShotFired", "ReloadStarted += HandleReloadStarted",
+                 "ReloadCompleted += HandleReloadCompleted", "player.IsAiming",
+                 "player.IsSprinting", "magazineDrop", "recoil"):
+    assert required in practice_viewmodel, f"Missing offline first-person presentation feature: {required}"
+
+practice_bootstrap = read("Assets/ARStrike/Scripts/Gameplay/ARStrikeGameBootstrap.cs")
+assert "cameraObject.AddComponent<ARStrikePracticeViewModel>()" in practice_bootstrap
+assert "viewModel.Configure(camera, controller, weapon)" in practice_bootstrap
+assert "CreateWeaponView(" not in practice_bootstrap
 
 movement = read("Assets/ARStrike/Scripts/Player/FirstPersonPlayerController.cs")
 for required in ("CharacterController", "characterController.Move(", "AddTouchLookInput", "SetCrouch", "RequestJump", "SetAimInput", "SetSprintInput", "GameRules.SprintSpeed", "targetFov = aiming ? 52f : sprinting ? 82f"):
