@@ -154,6 +154,7 @@ for required in ("export class QueueCoordinator", "export class MatchRoom",
                  "getNextUnassignedMatch(workerId)", "server_claims", "lease_until",
                  "lease_token", "server_assignments", "assignServer(matchId, workerId, leaseToken, claimExpiresAt)",
                  "serverLeaseToken: claim.lease_token", "validServerLeaseToken",
+                 "getServerEndpointState(matchId)", "staleRegisteredServer",
                  "serverRegistrationRoute", "register|heartbeat", "nextMatchRoute",
                  "getNextUnassignedMatch(workerId)", "validPublicServerAddress"):
     assert required in worker, f"Missing matchmaking Worker security feature: {required}"
