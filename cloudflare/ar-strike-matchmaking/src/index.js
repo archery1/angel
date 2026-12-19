@@ -417,25 +417,35 @@ export class QueueCoordinator extends DurableObject {
       // a match that is still waiting for its first server. Fence stale
       // processes immediately instead of waiting for the allocator lease.
       const staleRegisteredServer = Boolean(endpointState && endpointState.registered && !endpointState.healthy);
+      let expectedStaleLeaseToken = "";
+      if (staleRegisteredServer) {
+        const currentClaim = this.ctx.storage.sql.exec(
+          "SELECT lease_token FROM server_claims WHERE match_id = ?",
+          match.match_id
+        ).toArray()[0];
+        if (!currentClaim || !currentClaim.lease_token || !endpointState.leaseTokenHash) continue;
+        const currentClaimHash = await sha256Hex(currentClaim.lease_token);
+        if (!constantTimeEqual(endpointState.leaseTokenHash, currentClaimHash)) continue;
+        expectedStaleLeaseToken = currentClaim.lease_token;
+      }
+
       const now = Date.now();
       const leaseUntil = now + 45000;
       const proposedLeaseToken = tokenFromRandomBytes(crypto.getRandomValues(new Uint8Array(32)));
+      const staleFlag = staleRegisteredServer ? 1 : 0;
       const claim = this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec(
         "INSERT INTO server_claims(match_id, worker_id, lease_until, lease_token) VALUES(?, ?, ?, ?) " +
         "ON CONFLICT(match_id) DO UPDATE SET worker_id = excluded.worker_id, lease_until = excluded.lease_until, " +
-        "lease_token = CASE WHEN server_claims.lease_until <= ? OR server_claims.lease_token = '' OR ? = 1 " +
+        "lease_token = CASE WHEN " +
+        "(? = 1 AND server_claims.lease_token = ?) OR " +
+        "(? = 0 AND (server_claims.lease_until <= ? OR server_claims.lease_token = '' OR server_claims.worker_id = ?)) " +
         "THEN excluded.lease_token ELSE server_claims.lease_token END " +
-        "WHERE server_claims.lease_until <= ? OR server_claims.worker_id = ? OR ? = 1 " +
+        "WHERE (? = 1 AND server_claims.lease_token = ?) OR " +
+        "(? = 0 AND (server_claims.lease_until <= ? OR server_claims.worker_id = ?)) " +
         "RETURNING match_id, worker_id, lease_until, lease_token",
-        match.match_id,
-        workerId,
-        leaseUntil,
-        proposedLeaseToken,
-        now,
-        staleRegisteredServer ? 1 : 0,
-        now,
-        workerId,
-        staleRegisteredServer ? 1 : 0
+        match.match_id, workerId, leaseUntil, proposedLeaseToken,
+        staleFlag, expectedStaleLeaseToken, staleFlag, now, workerId,
+        staleFlag, expectedStaleLeaseToken, staleFlag, now, workerId
       ).toArray()[0]);
 
       if (claim) {
@@ -731,54 +741,43 @@ export class MatchRoom extends DurableObject {
       throw new Error("invalid_server_assignment");
     }
 
-    const matchState = this.ctx.storage.sql.exec(
-      "SELECT closed_at FROM match_status WHERE match_id = ?",
-      matchId
-    ).toArray()[0];
-    if (!matchState || matchState.closed_at != null) {
-      return { assigned: false, reason: "match_closed" };
-    }
-
     const tokenHash = await sha256Hex(leaseToken);
-    const existing = this.ctx.storage.sql.exec(
-      "SELECT worker_id, token_hash, claim_expires_at FROM server_assignments WHERE match_id = ?",
-      matchId
-    ).toArray()[0];
-
-    if (existing && claimExpiresAt < existing.claim_expires_at) {
-      return { assigned: false, reason: "stale_claim" };
-    }
-
-    const tokenChanged = !existing || !constantTimeEqual(existing.token_hash, tokenHash);
     const now = Date.now();
-    this.ctx.storage.transactionSync(() => {
+    return this.ctx.storage.transactionSync(() => {
+      const matchState = this.ctx.storage.sql.exec(
+        "SELECT closed_at FROM match_status WHERE match_id = ?",
+        matchId
+      ).toArray()[0];
+      if (!matchState || matchState.closed_at != null) return { assigned: false, reason: "match_closed" };
+
+      const existing = this.ctx.storage.sql.exec(
+        "SELECT worker_id, token_hash, claim_expires_at FROM server_assignments WHERE match_id = ?",
+        matchId
+      ).toArray()[0];
+      if (existing && claimExpiresAt < existing.claim_expires_at) return { assigned: false, reason: "stale_claim" };
+      if (existing && claimExpiresAt === existing.claim_expires_at
+          && !constantTimeEqual(existing.token_hash, tokenHash)) return { assigned: false, reason: "stale_claim" };
+
+      const tokenChanged = !existing || !constantTimeEqual(existing.token_hash, tokenHash);
       if (tokenChanged) {
         this.ctx.storage.sql.exec(
           "UPDATE server_endpoints SET closed_at = ? WHERE match_id = ? AND closed_at IS NULL",
-          now,
-          matchId
+          now, matchId
         );
         this.ctx.storage.sql.exec(
           "UPDATE join_tickets SET consumed_at = ? WHERE match_id = ? AND consumed_at IS NULL",
-          now,
-          matchId
+          now, matchId
         );
       }
-
       this.ctx.storage.sql.exec(
         "INSERT INTO server_assignments(match_id, worker_id, token_hash, claim_expires_at, assigned_at) " +
         "VALUES(?, ?, ?, ?, ?) " +
         "ON CONFLICT(match_id) DO UPDATE SET worker_id = excluded.worker_id, token_hash = excluded.token_hash, " +
         "claim_expires_at = excluded.claim_expires_at, assigned_at = excluded.assigned_at",
-        matchId,
-        workerId,
-        tokenHash,
-        claimExpiresAt,
-        now
+        matchId, workerId, tokenHash, claimExpiresAt, now
       );
+      return { assigned: true, matchId, workerId, claimExpiresAt, rotated: tokenChanged };
     });
-
-    return { assigned: true, matchId, workerId, claimExpiresAt, rotated: tokenChanged };
   }
 
   async registerServer(matchId, leaseToken, address, port) {
@@ -788,83 +787,78 @@ export class MatchRoom extends DurableObject {
     }
     if (!validServerLeaseToken(leaseToken)) throw new Error("invalid_server_lease");
 
-    const assignment = this.ctx.storage.sql.exec(
-      "SELECT token_hash FROM server_assignments WHERE match_id = ?",
-      matchId
-    ).toArray()[0];
     const tokenHash = await sha256Hex(leaseToken);
-    if (!assignment || !constantTimeEqual(assignment.token_hash, tokenHash)) {
-      throw new Error("invalid_server_lease");
-    }
-
-    this.ctx.storage.sql.exec(
-      "INSERT OR IGNORE INTO match_status(match_id, closed_at) VALUES(?, NULL)",
-      matchId
-    );
-    const matchState = this.ctx.storage.sql.exec(
-      "SELECT closed_at FROM match_status WHERE match_id = ?",
-      matchId
-    ).toArray()[0];
-    const memberCount = this.ctx.storage.sql.exec(
-      "SELECT COUNT(*) AS count FROM match_players WHERE match_id = ?",
-      matchId
-    ).one().count;
-    if (!matchState || matchState.closed_at != null || memberCount < MIN_PLAYERS) {
-      throw new Error("match_not_open_for_server");
-    }
-
     const now = Date.now();
-    this.ctx.storage.sql.exec(
-      "INSERT INTO server_endpoints(match_id, address, port, registered_at, heartbeat_at, closed_at) " +
-      "VALUES(?, ?, ?, ?, ?, NULL) " +
-      "ON CONFLICT(match_id) DO UPDATE SET address = excluded.address, port = excluded.port, " +
-      "registered_at = excluded.registered_at, heartbeat_at = excluded.heartbeat_at, closed_at = NULL",
-      matchId,
-      address.trim(),
-      port,
-      now,
-      now
-    );
-    return { registered: true, matchId, address: address.trim(), port, heartbeatAt: now };
+    const result = this.ctx.storage.transactionSync(() => {
+      const assignment = this.ctx.storage.sql.exec(
+        "SELECT token_hash FROM server_assignments WHERE match_id = ?",
+        matchId
+      ).toArray()[0];
+      if (!assignment || !constantTimeEqual(assignment.token_hash, tokenHash)) return null;
+
+      const matchState = this.ctx.storage.sql.exec(
+        "SELECT closed_at FROM match_status WHERE match_id = ?",
+        matchId
+      ).toArray()[0];
+      const memberCount = this.ctx.storage.sql.exec(
+        "SELECT COUNT(*) AS count FROM match_players WHERE match_id = ?",
+        matchId
+      ).one().count;
+      if (!matchState || matchState.closed_at != null || memberCount < MIN_PLAYERS) {
+        throw new Error("match_not_open_for_server");
+      }
+      this.ctx.storage.sql.exec(
+        "INSERT INTO server_endpoints(match_id, address, port, registered_at, heartbeat_at, closed_at) " +
+        "VALUES(?, ?, ?, ?, ?, NULL) " +
+        "ON CONFLICT(match_id) DO UPDATE SET address = excluded.address, port = excluded.port, " +
+        "registered_at = excluded.registered_at, heartbeat_at = excluded.heartbeat_at, closed_at = NULL",
+        matchId, address.trim(), port, now, now
+      );
+      return { registered: true, matchId, address: address.trim(), port, heartbeatAt: now };
+    });
+    if (!result) throw new Error("invalid_server_lease");
+    return result;
   }
 
   async heartbeatServer(matchId, leaseToken) {
     if (!validMatchId(matchId)) throw new Error("invalid_match_id");
     if (!validServerLeaseToken(leaseToken)) return { healthy: false, matchId, reason: "invalid_lease" };
 
-    const assignment = this.ctx.storage.sql.exec(
-      "SELECT token_hash FROM server_assignments WHERE match_id = ?",
-      matchId
-    ).toArray()[0];
     const tokenHash = await sha256Hex(leaseToken);
-    if (!assignment || !constantTimeEqual(assignment.token_hash, tokenHash)) {
-      return { healthy: false, matchId, reason: "lease_mismatch" };
-    }
-
     const now = Date.now();
-    const row = this.ctx.storage.sql.exec(
-      "UPDATE server_endpoints SET heartbeat_at = ? " +
-      "WHERE match_id = ? AND closed_at IS NULL " +
-      "AND EXISTS (SELECT 1 FROM match_status WHERE match_status.match_id = ? AND match_status.closed_at IS NULL) " +
-      "RETURNING address, port",
-      now,
-      matchId,
-      matchId
-    ).toArray()[0];
-    return row
-      ? { healthy: true, matchId, address: row.address, port: row.port, heartbeatAt: now }
-      : { healthy: false, matchId };
+    return this.ctx.storage.transactionSync(() => {
+      const assignment = this.ctx.storage.sql.exec(
+        "SELECT token_hash FROM server_assignments WHERE match_id = ?",
+        matchId
+      ).toArray()[0];
+      if (!assignment || !constantTimeEqual(assignment.token_hash, tokenHash)) {
+        return { healthy: false, matchId, reason: "lease_mismatch" };
+      }
+      const row = this.ctx.storage.sql.exec(
+        "UPDATE server_endpoints SET heartbeat_at = ? " +
+        "WHERE match_id = ? AND closed_at IS NULL " +
+        "AND EXISTS (SELECT 1 FROM match_status WHERE match_status.match_id = ? AND match_status.closed_at IS NULL) " +
+        "AND EXISTS (SELECT 1 FROM server_assignments WHERE server_assignments.match_id = ? AND server_assignments.token_hash = ?) " +
+        "RETURNING address, port",
+        now, matchId, matchId, matchId, tokenHash
+      ).toArray()[0];
+      return row
+        ? { healthy: true, matchId, address: row.address, port: row.port, heartbeatAt: now }
+        : { healthy: false, matchId, reason: "endpoint_unavailable" };
+    });
   }
 
   getServerEndpointState(matchId) {
     if (!validMatchId(matchId)) return null;
     const now = Date.now();
     const row = this.ctx.storage.sql.exec(
-      "SELECT address, port, registered_at, heartbeat_at FROM server_endpoints " +
-      "WHERE match_id = ? AND closed_at IS NULL " +
+      "SELECT server_endpoints.address, server_endpoints.port, server_endpoints.registered_at, " +
+      "server_endpoints.heartbeat_at, server_assignments.token_hash AS lease_token_hash " +
+      "FROM server_endpoints JOIN server_assignments " +
+      "ON server_assignments.match_id = server_endpoints.match_id " +
+      "WHERE server_endpoints.match_id = ? AND server_endpoints.closed_at IS NULL " +
       "AND EXISTS (SELECT 1 FROM match_status WHERE match_status.match_id = ? AND match_status.closed_at IS NULL)",
-      matchId,
-      matchId
+      matchId, matchId
     ).toArray()[0];
     if (!row) return null;
     const healthy = row.heartbeat_at > now - 30000;
@@ -874,7 +868,8 @@ export class MatchRoom extends DurableObject {
       address: row.address,
       port: row.port,
       registeredAt: row.registered_at,
-      heartbeatAt: row.heartbeat_at
+      heartbeatAt: row.heartbeat_at,
+      leaseTokenHash: row.lease_token_hash
     };
   }
 
