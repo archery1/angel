@@ -108,7 +108,8 @@ for required in ("ammoByWeapon", "liveFreeWeaponSwap", "CreateLocalViewModel",
                  "characterController.height = 1.82f", "allVisualRenderers[i].enabled = alive && !IsOwner",
                  "NetworkVariable<int> hitConfirmSequence", "NetworkVariableReadPermission.Owner",
                  "HitConfirmSequence", "hitConfirmSequence.Value++", "HandleHitConfirmChanged",
-                 "ShowHitConfirm"):
+                 "ShowHitConfirm", "viewModelBasePosition", "TriggerLocalShotFeedback",
+                 "UpdateViewModelMotion", "viewModelRecoil", "selected.FireMode == WeaponFireMode.Automatic"):
     assert required in network_player, f"Missing multiplayer player/weapon presentation feature: {required}"
 
 network_match = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMatchController.cs")

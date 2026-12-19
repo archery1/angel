@@ -86,6 +86,10 @@ namespace ARStrike.Networking
         private float nextInputSendTime;
         private float nextShotTime;
         private float movementSpreadMultiplier = 1f;
+        private Vector3 viewModelBasePosition;
+        private Quaternion viewModelBaseRotation = Quaternion.identity;
+        private float viewModelRecoil;
+        private float nextLocalShotFeedbackTime;
         private bool localCrouched;
         private bool serverCrouched;
         private bool localJumpRequested;
@@ -291,6 +295,7 @@ namespace ARStrike.Networking
                 RequestInteract();
 #endif
             ApplyLocalAimRotation();
+            UpdateViewModelMotion();
             if (Time.unscaledTime < nextInputSendTime)
                 return;
 
@@ -327,6 +332,9 @@ namespace ARStrike.Networking
                 return;
 
             localFireHeld = pressed;
+            if (pressed && IsAlive && MagazineRounds > 0)
+                TriggerLocalShotFeedback();
+
             if (IsServer)
                 ApplyServerFireInput(pressed);
             else
@@ -423,6 +431,8 @@ namespace ARStrike.Networking
             }
             else
             {
+                viewModelRoot.localPosition = viewModelBasePosition;
+                viewModelRoot.localRotation = viewModelBaseRotation;
                 for (int i = viewModelRoot.childCount - 1; i >= 0; i--)
                     Destroy(viewModelRoot.GetChild(i).gameObject);
             }
@@ -526,6 +536,57 @@ namespace ARStrike.Networking
             }
 
             viewModelRoot.gameObject.SetActive(IsAlive);
+            viewModelBasePosition = viewModelRoot.localPosition;
+            viewModelBaseRotation = viewModelRoot.localRotation;
+            viewModelRecoil = 0f;
+            nextLocalShotFeedbackTime = Time.unscaledTime;
+        }
+
+        private void TriggerLocalShotFeedback()
+        {
+            WeaponDefinition selected;
+            float roundsPerSecond = WeaponCatalog.TryGet(CurrentWeapon, out selected)
+                ? Mathf.Max(0.1f, selected.RoundsPerSecond)
+                : 8f;
+            float kick = CurrentWeapon == WeaponId.FreeRifleB ? 0.075f
+                : CurrentWeapon == WeaponId.PremiumRifleB ? 0.10f
+                : 0.055f;
+
+            viewModelRecoil = Mathf.Min(0.18f, viewModelRecoil + kick);
+            nextLocalShotFeedbackTime = Time.unscaledTime + 1f / roundsPerSecond;
+        }
+
+        private void UpdateViewModelMotion()
+        {
+            if (viewModelRoot == null)
+                return;
+
+            WeaponDefinition selected;
+            if (localFireHeld && IsAlive && MagazineRounds > 0 && !IsReloading
+                && WeaponCatalog.TryGet(CurrentWeapon, out selected)
+                && selected.FireMode == WeaponFireMode.Automatic
+                && Time.unscaledTime >= nextLocalShotFeedbackTime)
+            {
+                TriggerLocalShotFeedback();
+            }
+
+            float movement = Mathf.Clamp01(localMoveInput.magnitude);
+            float time = Time.unscaledTime;
+            float bob = Mathf.Sin(time * 10.5f) * 0.006f * movement;
+            float sway = Mathf.Sin(time * 5.2f) * 0.004f * movement;
+
+            Vector3 targetPosition = viewModelBasePosition
+                + new Vector3(sway, -Mathf.Abs(bob), -viewModelRecoil * 0.55f);
+            Quaternion targetRotation = viewModelBaseRotation
+                * Quaternion.Euler(
+                    viewModelRecoil * 85f + Mathf.Abs(bob) * 95f,
+                    -sway * 100f,
+                    -sway * 160f);
+
+            float blend = 1f - Mathf.Exp(-18f * Time.unscaledDeltaTime);
+            viewModelRoot.localPosition = Vector3.Lerp(viewModelRoot.localPosition, targetPosition, blend);
+            viewModelRoot.localRotation = Quaternion.Slerp(viewModelRoot.localRotation, targetRotation, blend);
+            viewModelRecoil = Mathf.MoveTowards(viewModelRecoil, 0f, Time.unscaledDeltaTime * 0.95f);
         }
 
         private static GameObject CreateViewPart(
