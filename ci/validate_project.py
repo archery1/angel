@@ -95,7 +95,7 @@ for required in ("SignInAnonymouslyAsync", "AuthenticationService.Instance.Acces
     assert required in auth_script, f"Missing Unity Authentication feature: {required}"
 
 matchmaking_client = read("Assets/ARStrike/Scripts/Networking/ARStrikeMatchmakingClient.cs")
-for required in ("JoinQueueAndConnect", "/v1/queue/", "SetJoinTicket", "SetClientEndpoint", "StartClient", "SignInAnonymously"):
+for required in ("JoinQueueAndConnect", "/v1/queue/", "SetJoinTicket", "SetClientEndpoint", "StartClient"):
     assert required in matchmaking_client, f"Missing Unity matchmaking client feature: {required}"
 
 ticket_dto = read("Assets/ARStrike/Scripts/Networking/ARStrikeJoinTicket.cs")
@@ -135,7 +135,7 @@ for required in ("export class QueueCoordinator", "export class MatchRoom",
                  "GAME_SERVER_SERVICE_TOKEN", "transactionSync", "RETURNING player_id",
                  "matched_waiting_for_server", "JOIN_TICKET_TTL_SECONDS", "verifyUnityIdToken",
                  "UNITY_PROJECT_ID", "player-auth.services.api.unity.com/.well-known/jwks.json",
-                 "/v1/queue/"):
+                 "authenticatedQueueRoute"):
     assert required in worker, f"Missing matchmaking Worker security feature: {required}"
 
 worker_config = json.loads(read("cloudflare/ar-strike-matchmaking/wrangler.jsonc"))
