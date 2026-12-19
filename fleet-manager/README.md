@@ -5,12 +5,22 @@ This is a provider-neutral Docker fleet manager for Linux hosts that expose publ
 ## Host requirements
 
 - Linux host with Docker Engine installed and permission to create/start/stop containers.
-- Public static DNS name or IP in `PUBLIC_GAME_HOST`.
+- Public static DNS name or IPv4 address in `PUBLIC_GAME_HOST`.
 - Firewall/security-group rules allowing inbound UDP `UDP_PORT_MIN–UDP_PORT_MAX`.
 - A Linux Unity Dedicated Server image built from this repository's Unity project, with its executable configured as the image entrypoint.
 - Cloudflare Worker deployed with `MATCHMAKING_SERVICE_TOKEN` and `GAME_SERVER_SERVICE_TOKEN` secrets configured.
 
 The Docker image must listen on UDP port 7777 by default and pass trailing command-line arguments to the Unity executable. The manager publishes one host UDP port to that container port for each match.
+
+Export a Linux x86_64 Dedicated Server build from Unity to `Build/LinuxServer/`. Then build the runtime image from the repository root, using the exact executable filename produced by Unity:
+
+```bash
+docker build -f fleet-manager/Dockerfile \\
+  --build-arg SERVER_EXECUTABLE=ARSTRIKE_Server.x86_64 \\
+  --tag arstrike-server:latest .
+```
+
+Replace `ARSTRIKE_Server.x86_64` with the actual Linux server executable name. The complete Unity build folder, including its `_Data` directory, must be present in `Build/LinuxServer/`; this generated build is not committed to Git.
 
 ## Build and run
 
