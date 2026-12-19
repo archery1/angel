@@ -24,7 +24,7 @@ RUN case "$SERVER_EXECUTABLE" in \
     && chmod +x "/opt/arstrike/server/$SERVER_EXECUTABLE" \
     && chmod +x /usr/local/bin/arstrike-start-server
 
-ENV UNITY_SERVER_EXECUTABLE=/opt/arstrike/server/ARSTRIKE_Server.x86_64
+ENV UNITY_SERVER_EXECUTABLE=/opt/arstrike/server/${SERVER_EXECUTABLE}
 
 WORKDIR /opt/arstrike/server
 EXPOSE 7777/udp
