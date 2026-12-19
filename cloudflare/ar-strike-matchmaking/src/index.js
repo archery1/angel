@@ -67,6 +67,135 @@ function parseRegionMode(region, mode) {
   return { region: normalizedRegion, mode: normalizedMode };
 }
 
+
+
+let unityJwksCache = null;
+let unityJwksFetchedAt = 0;
+const UNITY_JWKS_URL = "https://player-auth.services.api.unity.com/.well-known/jwks.json";
+const UNITY_JWKS_TTL_MS = 8 * 60 * 60 * 1000;
+const UNITY_TOKEN_ISSUER = "https://player-auth.services.api.unity.com";
+
+function decodeJwtJson(segment) {
+  const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function decodeJwtBytes(segment) {
+  const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function getUnityJwks(forceRefresh) {
+  const now = Date.now();
+  if (!forceRefresh && unityJwksCache && now - unityJwksFetchedAt < UNITY_JWKS_TTL_MS) {
+    return unityJwksCache;
+  }
+
+  const response = await fetch(UNITY_JWKS_URL, {
+    headers: { "accept": "application/json" }
+  });
+  if (!response.ok) throw new Error("unity_jwks_unavailable");
+
+  const document = await response.json();
+  if (!document || !Array.isArray(document.keys) || document.keys.length === 0) {
+    throw new Error("unity_jwks_invalid");
+  }
+
+  unityJwksCache = document;
+  unityJwksFetchedAt = now;
+  return document;
+}
+
+async function verifyUnityIdToken(token, env) {
+  const expectedProjectId = String(env.UNITY_PROJECT_ID || "").trim();
+  if (!expectedProjectId) return { ok: false, configurationMissing: true };
+  if (typeof token !== "string" || token.length < 80 || token.length > 8192) {
+    return { ok: false };
+  }
+
+  const parts = token.split(".");
+  if (parts.length !== 3) return { ok: false };
+
+  let header;
+  let claims;
+  let signature;
+  try {
+    header = decodeJwtJson(parts[0]);
+    claims = decodeJwtJson(parts[1]);
+    signature = decodeJwtBytes(parts[2]);
+  } catch {
+    return { ok: false };
+  }
+
+  if (!header || header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
+    return { ok: false };
+  }
+
+  try {
+    let jwks = await getUnityJwks(false);
+    let jwk = jwks.keys.find((candidate) =>
+      candidate.kid === header.kid &&
+      candidate.kty === "RSA" &&
+      candidate.alg === "RS256" &&
+      candidate.use === "sig"
+    );
+
+    if (!jwk) {
+      jwks = await getUnityJwks(true);
+      jwk = jwks.keys.find((candidate) =>
+        candidate.kid === header.kid &&
+        candidate.kty === "RSA" &&
+        candidate.alg === "RS256" &&
+        candidate.use === "sig"
+      );
+    }
+    if (!jwk) return { ok: false };
+
+    const publicKey = await crypto.subtle.importKey(
+      "jwk",
+      jwk,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+
+    const signingInput = new TextEncoder().encode(parts[0] + "." + parts[1]);
+    const signatureValid = await crypto.subtle.verify(
+      { name: "RSASSA-PKCS1-v1_5" },
+      publicKey,
+      signature,
+      signingInput
+    );
+    if (!signatureValid) return { ok: false };
+
+    const now = Math.floor(Date.now() / 1000);
+    if (claims.iss !== UNITY_TOKEN_ISSUER ||
+        !Number.isFinite(claims.exp) || claims.exp <= now ||
+        !Number.isFinite(claims.nbf) || claims.nbf > now + 30 ||
+        typeof claims.sub !== "string" || !validPlayerId(claims.sub) ||
+        claims.project_id !== expectedProjectId) {
+      return { ok: false };
+    }
+
+    return { ok: true, playerId: claims.sub, expiresAt: claims.exp };
+  } catch {
+    return { ok: false, verificationUnavailable: true };
+  }
+}
+
+function getBearerToken(request) {
+  const header = request.headers.get("authorization") || "";
+  return header.startsWith("Bearer ") ? header.slice(7) : "";
+}
+
 function getServerEndpoint(env) {
   const host = String(env.GAME_SERVER_HOST || "").trim();
   const port = Number.parseInt(String(env.GAME_SERVER_PORT || "7777"), 10);
@@ -383,6 +512,70 @@ export default {
 
     if (path === "/health" && method === "GET") {
       return json({ service: "ar-strike-matchmaking", status: "ok", version: 1 }, 200);
+    }
+
+
+
+    const authenticatedQueueRoute = path.match(/^\/v1\/queue\/([^/]+)\/([^/]+)\/(join|leave|status)$/);
+    if (authenticatedQueueRoute) {
+      const route = parseRegionMode(decodeURIComponent(authenticatedQueueRoute[1]), decodeURIComponent(authenticatedQueueRoute[2]));
+      if (!route) return json({ error: "unsupported_region_or_mode" }, 400);
+
+      const token = getBearerToken(request);
+      const identity = await verifyUnityIdToken(token, env);
+      if (identity.configurationMissing) {
+        return json({ error: "unity_auth_not_configured" }, 503);
+      }
+      if (identity.verificationUnavailable) {
+        return json({ error: "identity_verification_unavailable" }, 503);
+      }
+      if (!identity.ok) return json({ error: "invalid_or_expired_identity_token" }, 401);
+
+      const queue = env.MATCH_QUEUES.getByName(route.region + ":" + route.mode);
+      try {
+        let status;
+        if (authenticatedQueueRoute[3] === "join" && method === "POST") {
+          await readJson(request);
+          status = await queue.enqueue(identity.playerId);
+        } else if (authenticatedQueueRoute[3] === "status" && method === "GET") {
+          status = await queue.getStatus(identity.playerId);
+        } else if (authenticatedQueueRoute[3] === "leave" && method === "POST") {
+          status = await queue.leave(identity.playerId);
+        } else {
+          return json({ error: "method_not_allowed" }, 405);
+        }
+
+        if (status.state !== "matched") {
+          return json({ ...status, playerId: identity.playerId }, 200);
+        }
+
+        const endpoint = getServerEndpoint(env);
+        if (!endpoint) {
+          return json({
+            state: "matched_waiting_for_server",
+            playerId: identity.playerId,
+            matchId: status.matchId,
+            playerCount: status.playerCount
+          }, 202);
+        }
+
+        const ticket = await env.MATCH_ROOMS.getByName(status.matchId)
+          .issueTicket(status.matchId, identity.playerId, JOIN_TICKET_TTL_SECONDS);
+        return json({
+          state: "ready",
+          playerId: identity.playerId,
+          matchId: status.matchId,
+          playerCount: status.playerCount,
+          serverAddress: endpoint.address,
+          serverPort: endpoint.port,
+          joinTicket: ticket.ticket,
+          ticketExpiresAt: ticket.expiresAt
+        }, 200);
+      } catch (error) {
+        const message = error && error.message ? error.message : "internal_error";
+        const code = message === "invalid_player_id" ? 400 : 500;
+        return json({ error: code === 400 ? message : "matchmaking_internal_error" }, code);
+      }
     }
 
     if (path === "/internal/tickets/consume" && method === "POST") {

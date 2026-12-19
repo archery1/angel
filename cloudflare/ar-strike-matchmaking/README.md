@@ -14,7 +14,13 @@ A dedicated Cloudflare Worker for trusted matchmaking coordination. It never sim
 
 ## Endpoints
 
-All routes are HTTPS and internal-service only.
+The Unity player-facing queue endpoints use the player's Unity Authentication ID/access token. The Worker verifies the RS256 signature using Unity's official JWKS, refreshes the JWKS cache every eight hours (or on unknown key ID), checks issuer, expiry, not-before, subject and exact project ID, and derives the player ID from the signed subject. It never trusts a player ID in the request body.
+
+- `POST /v1/queue/{region}/core-breach/join` — bearer Unity Authentication ID/access token; body `{}`.
+- `GET /v1/queue/{region}/core-breach/status` — same token; player ID is derived from the verified JWT.
+- `POST /v1/queue/{region}/core-breach/leave` — same token; body `{}`.
+
+These authenticated player routes coexist with the internal service-token endpoints below.
 
     GET /health
     POST /internal/queue/{region}/core-breach/join
@@ -26,6 +32,8 @@ All routes are HTTPS and internal-service only.
 Queue routes require the MATCHMAKING_SERVICE_TOKEN. The ticket-consumption route requires GAME_SERVER_SERVICE_TOKEN. The close route requires MATCHMAKING_SERVICE_TOKEN.
 
 Supported regions are **eu**, **us**, and **asia**; supported mode is **core-breach**.
+
+Required Worker variable (not a password, but must be exact): `UNITY_PROJECT_ID`, copied from the Unity Dashboard project settings. The Worker rejects all player tokens until this value is configured.
 
 ## Configuration
 
@@ -49,7 +57,7 @@ The Unity client receives matchId and joinTicket from the trusted matchmaking ba
 
 ## Important release boundary
 
-This Worker coordinates queue and ticket state, but it does not provision a cloud VM/container or open UDP ports. GAME_SERVER_HOST must point to a real, reachable Unity dedicated server. The upstream identity provider must authenticate users before it calls the internal queue API. Until that backend and a game-server host are connected, the Worker can form rooms but reports matched_waiting_for_server; it does not pretend a playable internet match is available.
+This Worker coordinates queue and ticket state, but it does not provision a cloud VM/container or open UDP ports. GAME_SERVER_HOST must point to a real, reachable Unity dedicated server. The player client signs in through Unity Authentication, and the Worker validates Unity's signed JWT before accepting queue actions. Until that backend and a game-server host are connected, the Worker can form rooms but reports matched_waiting_for_server; it does not pretend a playable internet match is available.
 
 ## Deploy with Wrangler
 

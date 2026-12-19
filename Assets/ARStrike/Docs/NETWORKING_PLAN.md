@@ -11,6 +11,7 @@ The current network code is a prototype integration layer. It is not a security-
 - **ARStrikeNetworkPlayer**: owner-scoped input/interaction RPCs, clamped and rate-limited movement/aim, server movement, ammo, hitscan, damage and one-hit vest.
 - **ARStrikeNetworkMatchController**: server-owned 2–8 player lobby and Core Breach round state.
 - **CoreSiteVolume**: server-side objective-site validation.
+- **ARStrikeUnityAuthentication** and **ARStrikeMatchmakingClient**: initialize Unity Services, recover/sign in an anonymous player identity, validate the ID token in Cloudflare, join the regional queue and start the UDP client only after a one-time ticket is returned.
 - **ARStrikeNetworkBootstrap**: direct UDP startup. Production dedicated-server connections now fail closed unless the connection carries a match-scoped ticket that is consumed by the trusted Worker. The local Host bypass exists only in Editor/Development builds.
 - **ARStrikeJoinTicketPayload**: versioned, bounded connection payload DTO. The client obtains a ticket from a trusted matchmaking backend and passes it through SetJoinTicket or the development command-line path.
 - **cloudflare/ar-strike-matchmaking**: dedicated Worker source, Wrangler config, queue coordinator and per-match ticket room.
@@ -27,9 +28,9 @@ The Worker has separate service credentials:
 - **MATCHMAKING_SERVICE_TOKEN** for the upstream identity/matchmaking backend.
 - **GAME_SERVER_SERVICE_TOKEN** for the Unity dedicated-server process.
 
-The Unity server reads ARSTRIKE_GAME_SERVER_TOKEN only from its process environment. The value is not serialized into the scene, Inspector, Android package, or source repository. On each connection request, Unity validates the bounded JSON payload and expected match ID, marks the connection pending, and asks the Worker to consume the ticket. An unavailable validator, missing token, expired ticket, wrong match or replay is rejected.
+The Unity client uses Unity Authentication SDK 3.8.0 and sends its short-lived access/ID token to the Worker. The Unity server reads ARSTRIKE_GAME_SERVER_TOKEN only from its process environment. The value is not serialized into the scene, Inspector, Android package, or source repository. On each connection request, Unity validates the bounded JSON payload and expected match ID, marks the connection pending, and asks the Worker to consume the ticket. An unavailable validator, missing token, expired ticket, wrong match or replay is rejected.
 
-The matchmaker endpoint accepts only verified player IDs from the trusted upstream backend. It does not expose a public route that lets an arbitrary Android client choose or impersonate a player ID. The identity provider still must be connected before public users can enter the queue.
+The public queue endpoints accept a Unity Authentication ID/access token, verify its RS256 signature against Unity's JWKS (cached for eight hours), and check issuer, expiry, not-before, subject and the configured Unity project ID. The player ID is derived only from the verified JWT subject; a client-supplied player ID is ignored. The internal service-token routes remain available for trusted backend automation.
 
 ## Local network test path
 
@@ -41,7 +42,7 @@ The direct Unity Transport path uses UDP. DNS/host firewall and router rules mus
 
 ## Remaining production work
 
-1. Connect the trusted identity provider (guest/account identity, session renewal, abuse controls and account bans) to the internal queue API.
+1. Link the Unity project in the Unity Dashboard and set the matching UNITY_PROJECT_ID Worker binding. The first client identity currently uses Unity anonymous sign-in; add platform account linking and account-recovery flows before public release.
 2. Provision a real dedicated-server host, configure GAME_SERVER_HOST, set the game-server environment secret, and verify UDP reachability.
 3. Add server fleet allocation, health/heartbeat, regional capacity, reconnect tickets and graceful room shutdown.
 4. Add premium weapon and vest entitlement verification from a trusted payment service.

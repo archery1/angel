@@ -20,7 +20,7 @@ Android-first tactical team shooter. The original game mode is **Core Breach**, 
 - A respawning practice-target component and a greybox practice-scene generator.
 - Pure C# Core Breach match and objective state machines, covered by CI tests.
 - A server-authoritative multiplayer source layer, Unity multiplayer scene/prefab generator and mobile network HUD.
-- Authenticated server connection approval with short-lived single-use join tickets, plus a dedicated Cloudflare matchmaking Worker using separate queue and match-room Durable Objects.
+- Unity Authentication anonymous player sessions, server-verified JWT identity, authenticated regional matchmaking, short-lived single-use join tickets, and a dedicated Cloudflare Worker using separate queue and match-room Durable Objects.
 
 ## Create the offline practice scene
 
@@ -41,7 +41,7 @@ Clients must receive matchId and a short-lived joinTicket from the trusted match
 
 ## Matchmaking Worker
 
-See cloudflare/ar-strike-matchmaking/README.md. The Worker source and SQLite-backed Durable Objects coordinate internal matchmaking and one-time ticket consumption. It requires two Cloudflare secrets and a real, publicly reachable Unity dedicated-server endpoint. The upstream identity provider must call the queue API only after verifying the player identity. Until a host and identity provider are configured, queue results intentionally remain matched_waiting_for_server.
+See cloudflare/ar-strike-matchmaking/README.md. Unity Authentication is used for anonymous player sign-in (the SDK restores an existing cached session where possible). The Worker validates the ID/access JWT with Unity's published JWKS and requires the Worker variable UNITY_PROJECT_ID to match the verified token claim. The first release still needs the Unity project linked in the Dashboard and its project ID configured in Cloudflare. Anonymous accounts are not portable unless linked to a recoverable platform identity. Without a public Unity dedicated-server host, queue results intentionally remain matched_waiting_for_server.
 
 ## Competitive rules and architecture
 

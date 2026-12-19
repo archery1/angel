@@ -15,6 +15,7 @@ manifest = json.loads(read("Packages/manifest.json"))
 dependencies = manifest.get("dependencies", {})
 assert dependencies.get("com.unity.netcode.gameobjects") == "3.3.1", "Unity 6000.7 should use NGO 3.3.1"
 assert dependencies.get("com.unity.transport") == "6.7.0", "NGO 3.3.1 requires Unity Transport 6.7.0"
+assert dependencies.get("com.unity.services.authentication") == "3.8.0", "Unity 6000.7 uses the released Authentication SDK 3.8.0"
 assert "com.unity.ugui" not in dependencies, "uGUI is editor-bound as a Unity 6000.7 core package"
 
 version = read("ProjectSettings/ProjectVersion.txt")
@@ -89,6 +90,14 @@ for required in ("StartDedicatedServer", "StartDevelopmentHost", "StartClient",
                  "developmentHostRequested"):
     assert required in network_bootstrap, f"Missing authenticated network bootstrap feature: {required}"
 
+auth_script = read("Assets/ARStrike/Scripts/Networking/ARStrikeUnityAuthentication.cs")
+for required in ("SignInAnonymouslyAsync", "AuthenticationService.Instance.AccessToken", "EnsureAuthenticatedAsync"):
+    assert required in auth_script, f"Missing Unity Authentication feature: {required}"
+
+matchmaking_client = read("Assets/ARStrike/Scripts/Networking/ARStrikeMatchmakingClient.cs")
+for required in ("JoinQueueAndConnect", "/v1/queue/", "SetJoinTicket", "SetClientEndpoint", "StartClient", "SignInAnonymously"):
+    assert required in matchmaking_client, f"Missing Unity matchmaking client feature: {required}"
+
 ticket_dto = read("Assets/ARStrike/Scripts/Networking/ARStrikeJoinTicket.cs")
 for required in ("ARStrikeJoinTicketPayload", "matchId", "ticket", "ARStrikeTicketConsumeResponse"):
     assert required in ticket_dto, f"Missing join-ticket payload field: {required}"
@@ -118,12 +127,15 @@ assert "SaveCurrentModifiedScenesIfUserWants" in practice_builder
 assert "AddSceneToBuildSettings(ScenePath)" in practice_builder
 assert "EditorBuildSettings.scenes = new[]" not in practice_builder, "Practice scene generation must preserve other enabled scenes"
 assert "AddSceneToBuildSettings(MultiplayerScenePath)" in multiplayer_builder
+assert "AddComponent<ARStrikeMatchmakingClient>()" in multiplayer_builder
 
 worker = read("cloudflare/ar-strike-matchmaking/src/index.js")
 for required in ("export class QueueCoordinator", "export class MatchRoom",
                  "/internal/tickets/consume", "MATCHMAKING_SERVICE_TOKEN",
                  "GAME_SERVER_SERVICE_TOKEN", "transactionSync", "RETURNING player_id",
-                 "matched_waiting_for_server", "JOIN_TICKET_TTL_SECONDS"):
+                 "matched_waiting_for_server", "JOIN_TICKET_TTL_SECONDS", "verifyUnityIdToken",
+                 "UNITY_PROJECT_ID", "player-auth.services.api.unity.com/.well-known/jwks.json",
+                 "/v1/queue/"):
     assert required in worker, f"Missing matchmaking Worker security feature: {required}"
 
 worker_config = json.loads(read("cloudflare/ar-strike-matchmaking/wrangler.jsonc"))

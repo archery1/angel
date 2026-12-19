@@ -190,6 +190,7 @@ namespace ARStrike.Editor
             manager.NetworkConfig.EnableSceneManagement = true;
 
             managerObject.AddComponent<ARStrikeNetworkBootstrap>();
+            managerObject.AddComponent<ARStrikeMatchmakingClient>();
 
             // The match controller is a separate in-scene NetworkObject, spawned by NGO
             // when the server session starts.
