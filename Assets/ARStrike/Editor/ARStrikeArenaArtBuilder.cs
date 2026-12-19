@@ -406,6 +406,77 @@ namespace ARStrike.Editor
                         new Vector3(0f, 0.18f, 0.02f), new Vector3(0.075f, 0.12f, 0.075f),
                         "M_Optic", Color.white, false, Quaternion.Euler(90f, 0f, 0f));
             }
+            else
+            {
+                CreatePart(PrimitiveType.Cube, "Weapon_Pistol_Magazine", parent,
+                    new Vector3(0f, -0.16f, 0.07f), new Vector3(0.075f, 0.17f, 0.09f),
+                    "M_WeaponMagazine", Color.black);
+                CreatePart(PrimitiveType.Cube, "Weapon_Pistol_Slide", parent,
+                    new Vector3(0f, 0.075f, 0.045f), new Vector3(0.13f, 0.055f, 0.26f),
+                    bodyMaterial, Color.black);
+                for (int i = 0; i < 4; i++)
+                    CreatePart(PrimitiveType.Cube, "Weapon_Slide_Serration_" + i, parent,
+                        new Vector3(0.066f, 0.075f, -0.055f + i * 0.045f),
+                        new Vector3(0.009f, 0.042f, 0.018f), metalMaterial, Color.black);
+                CreatePart(PrimitiveType.Cube, "Weapon_Pistol_Rear_Sight", parent,
+                    new Vector3(0f, 0.13f, -0.105f), new Vector3(0.065f, 0.045f, 0.035f),
+                    metalMaterial, Color.black);
+            }
+
+            float sightZ = 0.03f + receiverLength * 0.5f + barrelLength * 0.72f;
+            CreatePart(PrimitiveType.Cube, "Weapon_Front_Sight", parent,
+                new Vector3(0f, 0.105f, sightZ), new Vector3(0.045f, 0.055f, 0.035f),
+                metalMaterial, Color.black);
+            CreatePart(PrimitiveType.Cube, "Weapon_Ejection_Port", parent,
+                new Vector3(0.083f, 0.035f, 0.045f), new Vector3(0.012f, 0.045f, 0.11f),
+                metalMaterial, Color.black);
+            CreatePart(PrimitiveType.Cube, "Weapon_Charging_Handle", parent,
+                new Vector3(-0.09f, 0.055f, -0.035f), new Vector3(0.07f, 0.035f, 0.055f),
+                metalMaterial, Color.black);
+            CreatePart(PrimitiveType.Cube, "Weapon_Trigger_Guard", parent,
+                new Vector3(0f, -0.10f, 0.02f), new Vector3(0.105f, 0.035f, 0.105f),
+                metalMaterial, Color.black);
+            CreatePart(PrimitiveType.Cube, "Weapon_Grip_Texture", parent,
+                new Vector3(0f, -0.145f, -0.025f), new Vector3(0.083f, 0.12f, 0.018f),
+                bodyMaterial, Color.black);
+
+            if (!pistol)
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    float slotZ = 0.02f + i * (barrelLength / 6f);
+                    CreatePart(PrimitiveType.Cube, "Weapon_Handguard_Slot_" + i, parent,
+                        new Vector3(-0.091f, 0.01f, slotZ), new Vector3(0.018f, 0.035f, 0.055f),
+                        metalMaterial, Color.black);
+                }
+
+                CreatePart(PrimitiveType.Cube, "Weapon_Magazine_Floorplate", parent,
+                    new Vector3(0f, -0.285f, 0.07f), new Vector3(smg ? 0.105f : 0.10f, 0.025f, 0.13f),
+                    bodyMaterial, Color.black);
+                CreatePart(PrimitiveType.Cube, "Weapon_Stock_Cheek_Rest", parent,
+                    new Vector3(0f, 0.055f, -0.24f), new Vector3(0.12f, 0.035f, 0.16f),
+                    metalMaterial, Color.black);
+            }
+
+            if (dmr)
+            {
+                CreatePart(PrimitiveType.Cube, "Weapon_Optic_Riser", parent,
+                    new Vector3(0f, 0.135f, 0.02f), new Vector3(0.12f, 0.035f, 0.22f),
+                    metalMaterial, Color.black);
+                CreatePart(PrimitiveType.Cylinder, "Weapon_Optic_Rear_Lens", parent,
+                    new Vector3(0f, 0.18f, -0.055f), new Vector3(0.055f, 0.014f, 0.055f),
+                    "M_Optic", Color.white, false, Quaternion.Euler(90f, 0f, 0f));
+            }
+
+            if (smg)
+            {
+                CreatePart(PrimitiveType.Cube, "Weapon_SMG_Foregrip", parent,
+                    new Vector3(0f, -0.18f, 0.24f), new Vector3(0.085f, 0.17f, 0.075f),
+                    bodyMaterial, Color.black);
+                CreatePart(PrimitiveType.Cube, "Weapon_SMG_Compact_Stock", parent,
+                    new Vector3(0f, 0.015f, -0.29f), new Vector3(0.14f, 0.085f, 0.12f),
+                    "M_WeaponMagazine", Color.black);
+            }
         }
 
         private static void CreateCoreSite(
