@@ -436,12 +436,11 @@ namespace ARStrike.Editor
                 if (collider != null)
                     Object.DestroyImmediate(collider);
             }
-            else
-            {
-                // Mark scene geometry static for Android batching, but keep runtime
-                // soldier and weapon meshes dynamic under the non-static player root.
-                part.isStatic = parent != null && parent.root.gameObject.isStatic;
-            }
+
+            // Mark every arena child static for Android batching, but keep runtime
+            // soldier and weapon meshes dynamic under the non-static player root.
+            if (parent != null && parent.root.gameObject.isStatic)
+                part.isStatic = true;
 
             Renderer renderer = part.GetComponent<Renderer>();
             if (renderer != null)

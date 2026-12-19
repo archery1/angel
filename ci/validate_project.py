@@ -81,7 +81,7 @@ arena_art = read("Assets/ARStrike/Editor/ARStrikeArenaArtBuilder.cs")
 for required in ("CreateNetworkPlayerPrefab", "CreateSoldierModel", "CreateThirdPersonWeapons",
                  "Character_Visuals", "Core_Site", "Spawn_Red_Attackers_", "Spawn_Blue_Defenders_",
                  "M_ContainerBlue", "M_ContainerRed", "Helmet_Visor", "Weapon_Receiver",
-                 "head.AddComponent<SphereCollider>()", "EnsureFolder(MaterialFolder)", "ResolveMaterialColor",
+                 "head.AddComponent<SphereCollider>()", "EnsureFolder(MaterialFolder)", "ResolveMaterialColor", "parent.root.gameObject.isStatic",
                  "M_ContainerBlue", "M_Vest", "M_WeaponAccent", "CreateArenaLight"):
     assert required in arena_art, f"Missing generated arena/player-art feature: {required}"
 
