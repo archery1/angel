@@ -433,6 +433,9 @@ namespace ARStrike.Networking
             if (!IsOwner)
                 return;
 
+            if (localAiming)
+                SetAimInput(false);
+
             WeaponDefinition selected;
             if (IsAlive && WeaponCatalog.TryGet(CurrentWeapon, out selected)
                 && MagazineRounds < selected.MagazineCapacity && ReserveRounds > 0)
@@ -828,6 +831,7 @@ namespace ARStrike.Networking
             serverSprintHeld = requestedSprint && !serverCrouched && serverMoveInput.sqrMagnitude > 0.02f;
             if (serverSprintHeld)
                 serverAiming = false;
+            aimingState.Value = serverAiming;
             crouchedState.Value = serverCrouched;
             serverJumpRequested |= jumpRequested;
             aimPitch.Value = serverPitch;
@@ -913,6 +917,7 @@ namespace ARStrike.Networking
                 serverCrouched = false;
                 serverSprintHeld = false;
                 serverAiming = false;
+                aimingState.Value = false;
                 crouchedState.Value = false;
             }
 
@@ -1042,6 +1047,14 @@ namespace ARStrike.Networking
                 serverMoveInput = Vector2.zero;
                 serverSprintHeld = false;
                 serverAiming = false;
+                aimingState.Value = false;
+                reloading = false;
+                reloadingState.Value = false;
+                if (reloadCoroutine != null)
+                {
+                    StopCoroutine(reloadCoroutine);
+                    reloadCoroutine = null;
+                }
 
                 ARStrikeNetworkMatchController.Instance?.HandlePlayerEliminated(this);
             }
@@ -1068,6 +1081,8 @@ namespace ARStrike.Networking
 
             reloading = true;
             reloadingState.Value = true;
+            serverAiming = false;
+            aimingState.Value = false;
             serverFireHeld = false;
             pendingSemiAutomaticShot = false;
             yield return new WaitForSeconds(selected.ReloadSeconds);
@@ -1227,6 +1242,8 @@ namespace ARStrike.Networking
             serverAiming = false;
             serverCrouched = false;
             reloading = false;
+            aimingState.Value = false;
+            reloadingState.Value = false;
 
             if (reloadCoroutine != null)
                 StopCoroutine(reloadCoroutine);
