@@ -91,7 +91,8 @@ for required in ("StartDedicatedServer", "StartDevelopmentHost", "StartClient",
                  "developmentHostRequested", "ARSTRIKE_MATCH_ID", "CloseMatchRoom",
                  "/internal/matches/", "ARSTRIKE_REGION", "ARSTRIKE_PUBLIC_ADDRESS",
                  "ARSTRIKE_PUBLIC_PORT", "ServerLeaseRoutine", "/internal/servers/register",
-                 "/internal/servers/heartbeat", "heartbeat active"):
+                 "/internal/servers/heartbeat", "heartbeat active", "ARSTRIKE_SERVER_LEASE_TOKEN",
+                 "serverLeaseToken", "responseCode == 409"):
     assert required in network_bootstrap, f"Missing authenticated network bootstrap feature: {required}"
 
 auth_script = read("Assets/ARStrike/Scripts/Networking/ARStrikeUnityAuthentication.cs")
@@ -108,7 +109,7 @@ for required in ("ARStrikeJoinTicketPayload", "matchId", "ticket", "ARStrikeTick
     assert required in ticket_dto, f"Missing join-ticket payload field: {required}"
 
 server_registration_dto = read("Assets/ARStrike/Scripts/Networking/ARStrikeServerRegistration.cs")
-for required in ("ARStrikeServerMatchRequest", "ARStrikeServerRegistrationRequest", "matchId", "address", "port"):
+for required in ("ARStrikeServerMatchRequest", "ARStrikeServerRegistrationRequest", "matchId", "leaseToken", "address", "port"):
     assert required in server_registration_dto, f"Missing dedicated-server registration field: {required}"
 
 network_hud = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMobileHud.cs")
@@ -150,6 +151,8 @@ for required in ("export class QueueCoordinator", "export class MatchRoom",
                  "releaseMatch(matchId)", "registerServer(matchId, address, port)",
                  "heartbeatServer(matchId)", "getServerEndpoint(matchId)",
                  "getNextUnassignedMatch(workerId)", "server_claims", "lease_until",
+                 "lease_token", "server_assignments", "assignServer(matchId, workerId, leaseToken, claimExpiresAt)",
+                 "serverLeaseToken: claim.lease_token", "validServerLeaseToken",
                  "serverRegistrationRoute", "register|heartbeat", "nextMatchRoute",
                  "getNextUnassignedMatch(workerId)", "validPublicServerAddress"):
     assert required in worker, f"Missing matchmaking Worker security feature: {required}"
