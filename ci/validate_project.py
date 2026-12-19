@@ -92,7 +92,8 @@ for required in ("StartDedicatedServer", "StartDevelopmentHost", "StartClient",
                  "/internal/matches/", "ARSTRIKE_REGION", "ARSTRIKE_PUBLIC_ADDRESS",
                  "ARSTRIKE_PUBLIC_PORT", "ServerLeaseRoutine", "/internal/servers/register",
                  "/internal/servers/heartbeat", "heartbeat active", "ARSTRIKE_SERVER_LEASE_TOKEN",
-                 "serverLeaseToken", "responseCode == 409"):
+                 "serverLeaseToken", "responseCode == 409", "ShutdownServerAfterMatchGrace",
+                 "MatchServerShutdownGraceSeconds", "Application.Quit()"):
     assert required in network_bootstrap, f"Missing authenticated network bootstrap feature: {required}"
 
 auth_script = read("Assets/ARStrike/Scripts/Networking/ARStrikeUnityAuthentication.cs")
