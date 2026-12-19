@@ -4,6 +4,7 @@ using ARStrike.Weapons;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using UnityEngine.SceneManagement;
 
 namespace ARStrike.UI
 {
@@ -93,6 +94,7 @@ namespace ARStrike.UI
                 new Vector2(0.88f, 0.46f), new Vector2(126f, 90f));
             CreateActionButton(root, "JUMP", MobileAction.Jump,
                 new Vector2(0.72f, 0.43f), new Vector2(112f, 90f));
+            CreateLobbyButton(root);
 
             UpdateHud();
         }
@@ -144,6 +146,22 @@ namespace ARStrike.UI
                     player.SetCrouch(pressed);
                     break;
             }
+        }
+
+        private void CreateLobbyButton(RectTransform root)
+        {
+            GameObject buttonObject = CreateImage("Back_To_Lobby_Button", root,
+                new Vector2(0.88f, 0.77f), new Vector2(0.88f, 0.77f),
+                Vector2.zero, new Vector2(190f, 64f), new Color(0.035f, 0.13f, 0.18f, 0.88f));
+
+            Button button = buttonObject.AddComponent<Button>();
+            button.targetGraphic = buttonObject.GetComponent<Image>();
+            button.transition = Selectable.Transition.ColorTint;
+            button.onClick.AddListener(() => SceneManager.LoadScene("ARStrike_Multiplayer"));
+
+            Text label = CreateText("Back_To_Lobby_Label", buttonObject.transform as RectTransform,
+                Vector2.zero, Vector2.one, "BACK TO LOBBY", 18, TextAnchor.MiddleCenter);
+            label.raycastTarget = false;
         }
 
         private void CreateJoystick(RectTransform root)
