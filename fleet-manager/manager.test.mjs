@@ -41,6 +41,7 @@ test("public host rejects local, URL, path and whitespace values", () => {
   assert.equal(isValidPublicHost("192.168.1.4"), false);
   assert.equal(isValidPublicHost("https://game.example.net"), false);
   assert.equal(isValidPublicHost("game.example.net/path"), false);
+  assert.equal(isValidPublicHost("2001:db8::1"), false);
 });
 
 test("allocator response is constrained to a valid match and this worker's lease", () => {
