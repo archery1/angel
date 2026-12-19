@@ -346,3 +346,11 @@ practice_hud = read("Assets/ARStrike/Scripts/UI/ARStrikeMobileHud.cs")
 for required in ("Practice_Safe_Area", "Screen.safeArea", "safeAreaRoot.anchorMin",
                  "safeAreaRoot.anchorMax", "ApplySafeArea()"):
     assert required in practice_hud, f"Missing offline HUD safe-area support: {required}"
+
+
+// Crosshair graphics must never intercept mobile look-pad touches.
+for hud_path in ("Assets/ARStrike/Scripts/UI/ARStrikeMobileHud.cs",
+                 "Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMobileHud.cs"):
+    hud_source = read(hud_path)
+    assert hud_source.count("CreateCrosshairPart(") >= 6, f"Crosshair helper not used for all segments: {hud_path}"
+    assert "image.raycastTarget = false;" in hud_source, f"Crosshair can intercept touch input: {hud_path}"
