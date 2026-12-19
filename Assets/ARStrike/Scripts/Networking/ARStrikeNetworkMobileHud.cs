@@ -597,6 +597,7 @@ namespace ARStrike.Networking
         private ARStrikeNetworkMobileHud hud;
         private NetworkMobileAction action;
         private bool pressed;
+        private int activePointerId = int.MinValue;
         private Image background;
         private Color normalColor;
         private Color pressedColor;
@@ -617,9 +618,10 @@ namespace ARStrike.Networking
 
         public void OnPointerDown(PointerEventData eventData)
         {
-            if (pressed)
+            if (activePointerId != int.MinValue)
                 return;
 
+            activePointerId = eventData.pointerId;
             pressed = true;
             if (background != null)
                 background.color = pressedColor;
@@ -628,17 +630,31 @@ namespace ARStrike.Networking
 
         public void OnPointerUp(PointerEventData eventData)
         {
-            Release();
+            if (eventData.pointerId == activePointerId)
+                Release();
         }
 
         public void OnPointerExit(PointerEventData eventData)
         {
-            Release();
+            if (eventData.pointerId == activePointerId)
+                Release();
         }
 
         private void OnDisable()
         {
             Release();
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus)
+                Release();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                Release();
         }
 
         private void Release()
@@ -647,6 +663,7 @@ namespace ARStrike.Networking
                 return;
 
             pressed = false;
+            activePointerId = int.MinValue;
             if (background != null)
                 background.color = normalColor;
             hud?.HandleAction(action, false);
