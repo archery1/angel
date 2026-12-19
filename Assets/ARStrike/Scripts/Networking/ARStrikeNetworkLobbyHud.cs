@@ -31,6 +31,9 @@ namespace ARStrike.Networking
 
         private void Start()
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            Screen.orientation = ScreenOrientation.LandscapeLeft;
+#endif
             // Dedicated server builds have no local player-facing menu.
             NetworkManager manager = NetworkManager.Singleton;
             if (manager != null && manager.IsServer && !manager.IsClient)

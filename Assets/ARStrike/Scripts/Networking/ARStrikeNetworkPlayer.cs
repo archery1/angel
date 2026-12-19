@@ -235,9 +235,6 @@ namespace ARStrike.Networking
 
         private void InitializeLocalOwner()
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
-            Screen.orientation = ScreenOrientation.LandscapeLeft;
-#endif
             localYaw = transform.eulerAngles.y;
             localPitch = 0f;
 
