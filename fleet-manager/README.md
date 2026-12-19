@@ -57,7 +57,7 @@ Set the environment below in the service manager (systemd, Docker Compose, or an
 2. Validate the returned match ID, player count, worker ID and opaque `serverLeaseToken`.
 3. Reconcile any existing container with the same match ID. If its SHA-256 lease fingerprint matches and it is running, do not create a duplicate. If a replacement lease arrives, stop and remove the stale container.
 4. Create one Unity server container with a unique public UDP host port. Pass the match-specific lease token only through a temporary mode-0600 env file; delete that file immediately after Docker has created the container.
-5. The Unity process registers its endpoint and sends a heartbeat every 10 seconds. A new allocator claim rotates the token, revokes old join tickets and causes the old process to receive HTTP 409 and shut down.
+5. The Unity process registers its endpoint and sends a heartbeat every 10 seconds. A new allocator claim rotates the token, revokes old join tickets and causes the old process to receive HTTP 409 and exit. On normal match completion, the server waits 12 seconds for the result panel to be shown, then shuts down its network transport and exits so Docker can release the container resources.
 6. The manager prunes only stopped containers carrying its own `com.arstrike.managed=true` label.
 
 The manager never logs either service token or the returned lease token. The fleet-manager secret is not forwarded into game-server containers.
