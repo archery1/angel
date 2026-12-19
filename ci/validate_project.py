@@ -219,6 +219,19 @@ assert bindings.get("MATCH_ROOMS") == "MatchRoom"
 migration = worker_config["migrations"][0]
 assert set(migration["new_sqlite_classes"]) == {"QueueCoordinator", "MatchRoom"}
 
+android_build = read("Assets/ARStrike/Editor/ARStrikeAndroidBuild.cs")
+for required in ("BuildDevelopmentApkBatch", "GenerateForBatchBuild()", "AndroidArchitecture.ARM64",
+                 "ScriptingImplementation.IL2CPP", "BuildOptions.Development",
+                 "AR-STRIKE-Android-Development.apk", "EditorApplication.Exit(1)"):
+    assert required in android_build, f"Missing reproducible Android build feature: {required}"
+
+android_builder_workflow = read(".github/workflows/android-development-build.yml")
+for required in ("workflow_dispatch:", "game-ci/unity-builder@v4", "targetPlatform: Android",
+                 "buildMethod: ARStrike.Editor.ARStrikeAndroidBuild.BuildDevelopmentApkBatch",
+                 "secrets.UNITY_LICENSE", "actions/upload-artifact@v4",
+                 "AR-STRIKE-Android-Development.apk"):
+    assert required in android_builder_workflow, f"Missing Android build workflow contract: {required}"
+
 read("cloudflare/ar-strike-matchmaking/README.md")
 read("fleet-manager/README.md")
 read("fleet-manager/lib.mjs")
