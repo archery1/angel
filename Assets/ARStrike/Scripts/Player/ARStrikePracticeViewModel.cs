@@ -20,7 +20,6 @@ namespace ARStrike.Gameplay
         private Vector3 magazineBasePosition;
         private Quaternion magazineBaseRotation;
         private float recoil;
-        private float nextShotAt;
         private float reloadStartedAt = -1f;
         private float reloadDuration = 2.8f;
 
@@ -206,7 +205,6 @@ namespace ARStrike.Gameplay
         private void HandleShotFired()
         {
             recoil = Mathf.Min(1f, recoil + 0.78f);
-            nextShotAt = Time.unscaledTime;
         }
 
         private void HandleReloadStarted()
