@@ -522,6 +522,10 @@ export class MatchRoom extends DurableObject {
 
   async issueTicket(matchId, playerId, ttlSeconds) {
     if (!validMatchId(matchId) || !validPlayerId(playerId)) throw new Error("invalid_ticket_request");
+    this.ctx.storage.sql.exec(
+      "INSERT OR IGNORE INTO match_status(match_id, closed_at) VALUES(?, NULL)",
+      matchId
+    );
     const member = this.ctx.storage.sql.exec(
       "SELECT player_id FROM match_players WHERE match_id = ? AND player_id = ?",
       matchId,
