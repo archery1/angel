@@ -438,13 +438,13 @@ export class QueueCoordinator extends DurableObject {
         "ON CONFLICT(match_id) DO UPDATE SET worker_id = excluded.worker_id, lease_until = excluded.lease_until, " +
         "lease_token = CASE WHEN " +
         "(? = 1 AND server_claims.lease_token = ?) OR " +
-        "(? = 0 AND (server_claims.lease_until <= ? OR server_claims.lease_token = '' OR server_claims.worker_id = ?)) " +
+        "(? = 0 AND (server_claims.lease_until <= ? OR server_claims.lease_token = '')) " +
         "THEN excluded.lease_token ELSE server_claims.lease_token END " +
         "WHERE (? = 1 AND server_claims.lease_token = ?) OR " +
         "(? = 0 AND (server_claims.lease_until <= ? OR server_claims.worker_id = ?)) " +
         "RETURNING match_id, worker_id, lease_until, lease_token",
         match.match_id, workerId, leaseUntil, proposedLeaseToken,
-        staleFlag, expectedStaleLeaseToken, staleFlag, now, workerId,
+        staleFlag, expectedStaleLeaseToken, staleFlag, now,
         staleFlag, expectedStaleLeaseToken, staleFlag, now, workerId
       ).toArray()[0]);
 
