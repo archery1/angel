@@ -7,6 +7,11 @@ using UnityEngine.SceneManagement;
 
 namespace ARStrike.Editor
 {
+    /// <summary>
+    /// Generates the offline training scene from the same Core Breach arena builder
+    /// used by the online multiplayer scene. The scene keeps its own local player,
+    /// touch HUD and respawning targets; it does not start a network session.
+    /// </summary>
     public static class StarterProjectBuilder
     {
         private const string SceneFolder = "Assets/ARStrike/Scenes";
@@ -18,80 +23,51 @@ namespace ARStrike.Editor
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWants())
                 return;
 
+            GeneratePracticeScene();
+            Debug.Log("AR STRIKE: Offline practice scene generated with the shared Core Breach arena, touch controls and respawning targets.");
+        }
+
+        /// <summary>
+        /// Ensures a buildable practice scene exists without opening editor dialogs.
+        /// Existing user-edited practice scenes are preserved.
+        /// </summary>
+        public static void GeneratePracticeSceneForBatchBuild()
+        {
             EnsureFolder("Assets/ARStrike");
             EnsureFolder(SceneFolder);
 
+            if (!System.IO.File.Exists(ScenePath))
+                GeneratePracticeScene();
+            else
+                AddSceneToBuildSettings(ScenePath);
+        }
+
+        private static void GeneratePracticeScene()
+        {
+            EnsureFolder("Assets/ARStrike");
+            EnsureFolder(SceneFolder);
+
+            Scene previousScene = SceneManager.GetActiveScene();
             Scene scene = EditorSceneManager.NewScene(
                 NewSceneSetup.EmptyScene,
-                NewSceneMode.Single);
+                NewSceneMode.Additive);
 
-            GameObject root = new GameObject("ARSTRIKE_CoreBreach_Arena");
+            EditorSceneManager.SetActiveScene(scene);
+            ARStrikeArenaArtBuilder.CreateArena(scene);
+
+            GameObject root = new GameObject("ARSTRIKE_Practice_Bootstrap");
             root.AddComponent<ARStrikeGameBootstrap>();
-
-            GameObject ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            ground.name = "Arena_Ground";
-            ground.transform.SetParent(root.transform, false);
-            ground.transform.localScale = new Vector3(7f, 1f, 7f);
-
-            CreateBlock(root.transform, "North_Boundary", new Vector3(0f, 2f, 35f), new Vector3(72f, 4f, 2f));
-            CreateBlock(root.transform, "South_Boundary", new Vector3(0f, 2f, -35f), new Vector3(72f, 4f, 2f));
-            CreateBlock(root.transform, "West_Boundary", new Vector3(-35f, 2f, 0f), new Vector3(2f, 4f, 72f));
-            CreateBlock(root.transform, "East_Boundary", new Vector3(35f, 2f, 0f), new Vector3(2f, 4f, 72f));
-
-            // Central cover creates alternate approaches instead of one unbroken firing lane.
-            CreateBlock(root.transform, "Center_Container_A", new Vector3(-8f, 1.2f, 1f), new Vector3(3.2f, 2.4f, 12f));
-            CreateBlock(root.transform, "Center_Container_B", new Vector3(8f, 1.2f, 1f), new Vector3(3.2f, 2.4f, 12f));
-            CreateBlock(root.transform, "Mid_Low_Cover_A", new Vector3(-16f, 0.75f, 3f), new Vector3(5f, 1.5f, 2f));
-            CreateBlock(root.transform, "Mid_Low_Cover_B", new Vector3(16f, 0.75f, 3f), new Vector3(5f, 1.5f, 2f));
-            CreateBlock(root.transform, "North_Cover_A", new Vector3(-21f, 1.1f, 22f), new Vector3(8f, 2.2f, 2f));
-            CreateBlock(root.transform, "North_Cover_B", new Vector3(20f, 1.1f, 20f), new Vector3(8f, 2.2f, 2f));
-            CreateBlock(root.transform, "South_Cover_A", new Vector3(-19f, 1.1f, -21f), new Vector3(8f, 2.2f, 2f));
-            CreateBlock(root.transform, "South_Cover_B", new Vector3(20f, 1.1f, -20f), new Vector3(8f, 2.2f, 2f));
-
-            CreateSiteMarker(root.transform, "Core_Site_A", new Vector3(-23f, 0.08f, 17f));
-            CreateSiteMarker(root.transform, "Core_Site_B", new Vector3(23f, 0.08f, 17f));
-
-            CreateSpawnMarker(root.transform, "Spawn_Red_Attackers", new Vector3(0f, 0.1f, -29f));
-            CreateSpawnMarker(root.transform, "Spawn_Blue_Defenders", new Vector3(0f, 0.1f, 29f));
-
-            GameObject lightObject = new GameObject("Directional Light");
-            Light directionalLight = lightObject.AddComponent<Light>();
-            directionalLight.type = LightType.Directional;
-            directionalLight.intensity = 1.15f;
-            lightObject.transform.rotation = Quaternion.Euler(48f, -32f, 0f);
+            SceneManager.MoveGameObjectToScene(root, scene);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AddSceneToBuildSettings(ScenePath);
-
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            Debug.Log("AR STRIKE Core Breach greybox arena created. Runtime bootstrap adds the practice player, weapon and touch HUD. This is not a networked production level.");
-        }
+            if (previousScene.IsValid() && previousScene.isLoaded)
+                EditorSceneManager.SetActiveScene(previousScene);
 
-        private static void CreateBlock(Transform parent, string objectName, Vector3 position, Vector3 scale)
-        {
-            GameObject block = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            block.name = objectName;
-            block.transform.SetParent(parent, false);
-            block.transform.position = position;
-            block.transform.localScale = scale;
-        }
-
-        private static void CreateSiteMarker(Transform parent, string objectName, Vector3 position)
-        {
-            GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            marker.name = objectName;
-            marker.transform.SetParent(parent, false);
-            marker.transform.position = position;
-            marker.transform.localScale = new Vector3(4.5f, 0.08f, 4.5f);
-        }
-
-        private static void CreateSpawnMarker(Transform parent, string objectName, Vector3 position)
-        {
-            GameObject marker = new GameObject(objectName);
-            marker.transform.SetParent(parent, false);
-            marker.transform.position = position;
+            EditorSceneManager.CloseScene(scene, true);
         }
 
         private static void AddSceneToBuildSettings(string scenePath)
