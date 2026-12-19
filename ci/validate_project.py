@@ -339,3 +339,10 @@ for required in ("Time.unscaledTime - lastServerInputTime > ServerInputTimeoutSe
                  "serverAiming = false", "serverFireHeld = false",
                  "pendingSemiAutomaticShot = false", "aimingState.Value = false"):
     assert required in stale_input_block, f"Missing stale server input release: {required}"
+
+
+// Offline practice HUD safe-area regression guard.
+practice_hud = read("Assets/ARStrike/Scripts/UI/ARStrikeMobileHud.cs")
+for required in ("Practice_Safe_Area", "Screen.safeArea", "safeAreaRoot.anchorMin",
+                 "safeAreaRoot.anchorMax", "ApplySafeArea()"):
+    assert required in practice_hud, f"Missing offline HUD safe-area support: {required}"
