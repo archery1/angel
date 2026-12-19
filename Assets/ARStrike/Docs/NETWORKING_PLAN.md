@@ -43,7 +43,7 @@ The direct Unity Transport path uses UDP. DNS/host firewall and router rules mus
 ## Remaining production work
 
 1. Link the Unity project in the Unity Dashboard and set the matching UNITY_PROJECT_ID Worker binding. The first client identity currently uses Unity anonymous sign-in; add platform account linking and account-recovery flows before public release.
-2. Provision a real dedicated-server host, configure GAME_SERVER_HOST, set the game-server environment secret, and verify UDP reachability.
+2. Provision a real public UDP dedicated-server fleet. Each server must launch with a match ID, register its match-specific public address/port and maintain a heartbeat. The fleet manager polls the internal pending-match endpoint and provisions a fresh process for each room.
 3. Add server fleet allocation, health/heartbeat, regional capacity, reconnect tickets and graceful room shutdown.
 4. Add premium weapon and vest entitlement verification from a trusted payment service.
 5. Add lag compensation, client prediction/reconciliation, rate limits, packet-loss/latency tests and security review.

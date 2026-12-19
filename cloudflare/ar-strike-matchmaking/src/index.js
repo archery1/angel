@@ -247,13 +247,15 @@ function getBearerToken(request) {
   return header.startsWith("Bearer ") ? header.slice(7) : "";
 }
 
-function getServerEndpoint(env) {
-  const host = String(env.GAME_SERVER_HOST || "").trim();
-  const port = Number.parseInt(String(env.GAME_SERVER_PORT || "7777"), 10);
-  if (!host || host.includes("/") || host.includes("://") || !Number.isInteger(port) || port < 1 || port > 65535) {
-    return null;
-  }
-  return { address: host, port };
+function validPublicServerAddress(value) {
+  if (typeof value !== "string") return false;
+  const host = value.trim().toLowerCase();
+  if (!host || host.length > 253 || host.includes("://") || host.includes("/") || /\s/.test(host)) return false;
+  if (!/^[a-z0-9.:-]+$/.test(host)) return false;
+  if (host === "localhost" || host === "0.0.0.0" || host === "::1") return false;
+  if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^0\./.test(host)) return false;
+  return true;
 }
 
 export class QueueCoordinator extends DurableObject {
@@ -382,6 +384,28 @@ export class QueueCoordinator extends DurableObject {
     };
   }
 
+
+  async getNextUnassignedMatch() {
+    const matches = this.ctx.storage.sql.exec(
+      "SELECT match_id, player_ids_json, created_at FROM matches " +
+      "WHERE finished_at IS NULL AND provisioned = 1 ORDER BY created_at ASC LIMIT 20"
+    ).toArray();
+
+    for (const match of matches) {
+      const endpoint = await this.env.MATCH_ROOMS.getByName(match.match_id)
+        .getServerEndpoint(match.match_id);
+      if (!endpoint) {
+        return {
+          state: "pending_server",
+          matchId: match.match_id,
+          playerCount: JSON.parse(match.player_ids_json).length,
+          createdAt: match.created_at
+        };
+      }
+    }
+    return null;
+  }
+
   async releaseMatch(matchId) {
     if (!validMatchId(matchId)) throw new Error("invalid_match_id");
     const existing = this.ctx.storage.sql.exec(
@@ -487,6 +511,11 @@ export class MatchRoom extends DurableObject {
       );
       ctx.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS match_status (match_id TEXT PRIMARY KEY, closed_at INTEGER)"
+      );
+      ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS server_endpoints (" +
+        "match_id TEXT PRIMARY KEY, address TEXT NOT NULL, port INTEGER NOT NULL, " +
+        "registered_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL, closed_at INTEGER)"
       );
     });
   }
@@ -615,6 +644,74 @@ export class MatchRoom extends DurableObject {
     };
   }
 
+  registerServer(matchId, address, port) {
+    if (!validMatchId(matchId) || !validPublicServerAddress(address) ||
+        !Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error("invalid_server_registration");
+    }
+
+    this.ctx.storage.sql.exec(
+      "INSERT OR IGNORE INTO match_status(match_id, closed_at) VALUES(?, NULL)",
+      matchId
+    );
+    const matchState = this.ctx.storage.sql.exec(
+      "SELECT closed_at FROM match_status WHERE match_id = ?",
+      matchId
+    ).toArray()[0];
+    const memberCount = this.ctx.storage.sql.exec(
+      "SELECT COUNT(*) AS count FROM match_players WHERE match_id = ?",
+      matchId
+    ).one().count;
+    if (!matchState || matchState.closed_at != null || memberCount < MIN_PLAYERS) {
+      throw new Error("match_not_open_for_server");
+    }
+
+    const now = Date.now();
+    this.ctx.storage.sql.exec(
+      "INSERT INTO server_endpoints(match_id, address, port, registered_at, heartbeat_at, closed_at) " +
+      "VALUES(?, ?, ?, ?, ?, NULL) " +
+      "ON CONFLICT(match_id) DO UPDATE SET address = excluded.address, port = excluded.port, " +
+      "registered_at = excluded.registered_at, heartbeat_at = excluded.heartbeat_at, closed_at = NULL",
+      matchId,
+      address.trim(),
+      port,
+      now,
+      now
+    );
+    return { registered: true, matchId, address: address.trim(), port, heartbeatAt: now };
+  }
+
+  heartbeatServer(matchId) {
+    if (!validMatchId(matchId)) throw new Error("invalid_match_id");
+    const now = Date.now();
+    const row = this.ctx.storage.sql.exec(
+      "UPDATE server_endpoints SET heartbeat_at = ? " +
+      "WHERE match_id = ? AND closed_at IS NULL " +
+      "AND EXISTS (SELECT 1 FROM match_status WHERE match_status.match_id = ? AND match_status.closed_at IS NULL) " +
+      "RETURNING address, port",
+      now,
+      matchId,
+      matchId
+    ).toArray()[0];
+    return row
+      ? { healthy: true, matchId, address: row.address, port: row.port, heartbeatAt: now }
+      : { healthy: false, matchId };
+  }
+
+  getServerEndpoint(matchId) {
+    if (!validMatchId(matchId)) return null;
+    const now = Date.now();
+    const row = this.ctx.storage.sql.exec(
+      "SELECT address, port, heartbeat_at FROM server_endpoints " +
+      "WHERE match_id = ? AND closed_at IS NULL AND heartbeat_at > ? " +
+      "AND EXISTS (SELECT 1 FROM match_status WHERE match_status.match_id = ? AND match_status.closed_at IS NULL)",
+      matchId,
+      now - 30000,
+      matchId
+    ).toArray()[0];
+    return row ? { address: row.address, port: row.port, heartbeatAt: row.heartbeat_at } : null;
+  }
+
   closeMatch(matchId) {
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
@@ -629,6 +726,11 @@ export class MatchRoom extends DurableObject {
       );
       this.ctx.storage.sql.exec(
         "UPDATE join_tickets SET consumed_at = ? WHERE match_id = ? AND consumed_at IS NULL",
+        now,
+        matchId
+      );
+      this.ctx.storage.sql.exec(
+        "UPDATE server_endpoints SET closed_at = ? WHERE match_id = ? AND closed_at IS NULL",
         now,
         matchId
       );
@@ -682,7 +784,7 @@ export default {
           return json({ ...status, playerId: identity.playerId }, 200);
         }
 
-        const endpoint = getServerEndpoint(env);
+        const endpoint = await env.MATCH_ROOMS.getByName(status.matchId).getServerEndpoint(status.matchId);
         if (!endpoint) {
           return json({
             state: "matched_waiting_for_server",
@@ -708,6 +810,46 @@ export default {
         const message = error && error.message ? error.message : "internal_error";
         const code = message === "invalid_player_id" ? 400 : 500;
         return json({ error: code === 400 ? message : "matchmaking_internal_error" }, code);
+      }
+    }
+
+
+
+
+    const nextMatchRoute = path.match(/^\/internal\/servers\/next-match$/);
+    if (nextMatchRoute && method === "GET") {
+      if (!hasBearer(request, env.MATCHMAKING_SERVICE_TOKEN)) {
+        return json({ error: "unauthorized" }, 401);
+      }
+      const route = parseRegionMode(url.searchParams.get("region") || "eu", url.searchParams.get("mode") || "core-breach");
+      if (!route) return json({ error: "unsupported_region_or_mode" }, 400);
+      const queue = env.MATCH_QUEUES.getByName(route.region + ":" + route.mode);
+      const pending = await queue.getNextUnassignedMatch();
+      return pending ? json(pending, 200) : json({ state: "no_pending_match" }, 204);
+    }
+
+    const serverRegistrationRoute = path.match(/^\/internal\/servers\/(register|heartbeat)$/);
+    if (serverRegistrationRoute && method === "POST") {
+      if (!hasBearer(request, env.GAME_SERVER_SERVICE_TOKEN)) {
+        return json({ error: "unauthorized" }, 401);
+      }
+      try {
+        const body = await readJson(request);
+        if (!validMatchId(body.matchId)) return json({ error: "invalid_match_id" }, 400);
+        const room = env.MATCH_ROOMS.getByName(body.matchId);
+        if (serverRegistrationRoute[1] === "register") {
+          const port = Number(body.port);
+          if (!validPublicServerAddress(body.address) || !Number.isInteger(port) || port < 1 || port > 65535) {
+            return json({ error: "invalid_server_endpoint" }, 400);
+          }
+          return json(await room.registerServer(body.matchId, body.address, port), 200);
+        }
+        const heartbeat = await room.heartbeatServer(body.matchId);
+        return heartbeat.healthy ? json(heartbeat, 200) : json(heartbeat, 409);
+      } catch (error) {
+        const message = error && error.message ? error.message : "server_registration_failed";
+        const code = message === "invalid_server_registration" ? 400 : 409;
+        return json({ error: code === 400 ? message : "server_registration_rejected" }, code);
       }
     }
 
@@ -756,7 +898,7 @@ export default {
         }
 
         if (status.state !== "matched") return json(status, 200);
-        const endpoint = getServerEndpoint(env);
+        const endpoint = await env.MATCH_ROOMS.getByName(status.matchId).getServerEndpoint(status.matchId);
         if (!endpoint) {
           return json({
             state: "matched_waiting_for_server",

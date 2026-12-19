@@ -260,8 +260,26 @@ namespace ARStrike.Networking
 
                 if (state.state == "matched_waiting_for_server")
                 {
-                    Finish(false, "Match assigned, but no public dedicated server is configured yet.", completed);
-                    yield break;
+                    statusMessage = "Match found — waiting for a dedicated server";
+                    yield return new WaitForSecondsRealtime(PollIntervalSeconds);
+                    elapsed += PollIntervalSeconds;
+
+                    requestOk = false;
+                    responseBody = null;
+                    responseCode = 0;
+                    yield return SendRequest(route + "status", "GET", null, (ok, body, code) =>
+                    {
+                        requestOk = ok;
+                        responseBody = body;
+                        responseCode = code;
+                    });
+
+                    if (!requestOk)
+                    {
+                        Finish(false, "Server allocation status request failed (HTTP " + responseCode + ").", completed);
+                        yield break;
+                    }
+                    continue;
                 }
 
                 if (state.state != "waiting" && state.state != "matched" && state.state != "provisioning")

@@ -141,7 +141,10 @@ for required in ("export class QueueCoordinator", "export class MatchRoom",
                  "UNITY_PROJECT_ID", "player-auth.services.api.unity.com/.well-known/jwks.json",
                  "authenticatedQueueRoute", "async releaseMatch(matchId)", "finished_at",
                  "CREATE TABLE IF NOT EXISTS match_status", "match_closed",
-                 "releaseMatch(matchId)"):
+                 "releaseMatch(matchId)", "registerServer(matchId, address, port)",
+                 "heartbeatServer(matchId)", "getServerEndpoint(matchId)",
+                 "getNextUnassignedMatch()", "/internal/servers/register",
+                 "/internal/servers/heartbeat", "/internal/servers/next-match"):
     assert required in worker, f"Missing matchmaking Worker security feature: {required}"
 
 worker_config = json.loads(read("cloudflare/ar-strike-matchmaking/wrangler.jsonc"))
