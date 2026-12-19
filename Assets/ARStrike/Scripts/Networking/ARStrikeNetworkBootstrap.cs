@@ -36,6 +36,8 @@ namespace ARStrike.Networking
         private string joinTicket;
         private bool callbacksRegistered;
         private bool developmentHostRequested;
+        private string serverRegion = "eu";
+        private bool closeMatchRequestRunning;
 
         private void Awake()
         {
@@ -52,6 +54,9 @@ namespace ARStrike.Networking
 
             gameServerToken = Environment.GetEnvironmentVariable("ARSTRIKE_GAME_SERVER_TOKEN");
             expectedMatchId = Environment.GetEnvironmentVariable("ARSTRIKE_MATCH_ID");
+            string configuredRegion = Environment.GetEnvironmentVariable("ARSTRIKE_REGION");
+            if (!string.IsNullOrWhiteSpace(configuredRegion))
+                serverRegion = configuredRegion.Trim().ToLowerInvariant();
 
             networkManager.NetworkConfig.NetworkTransport = transport;
             networkManager.NetworkConfig.MaxConnectedClients = GameRules.MaxPlayersPerMatch;
@@ -183,6 +188,82 @@ namespace ARStrike.Networking
         public void SetClientAddress(string value)
         {
             clientAddress = value;
+        }
+
+        public bool IsAuthenticatedDedicatedServer
+        {
+            get
+            {
+                return networkManager != null
+                    && networkManager.IsServer
+                    && !networkManager.IsHost
+                    && !string.IsNullOrWhiteSpace(gameServerToken)
+                    && !string.IsNullOrWhiteSpace(expectedMatchId);
+            }
+        }
+
+        public void CloseMatchRoom(Action<bool, string> completed = null)
+        {
+            if (!IsAuthenticatedDedicatedServer)
+            {
+                completed?.Invoke(false, "Match-room closure is available only on an authenticated dedicated server.");
+                return;
+            }
+
+            if (closeMatchRequestRunning)
+            {
+                completed?.Invoke(false, "Match-room closure is already running.");
+                return;
+            }
+
+            StartCoroutine(CloseMatchRoomRoutine(completed));
+        }
+
+        private IEnumerator CloseMatchRoomRoutine(Action<bool, string> completed)
+        {
+            closeMatchRequestRunning = true;
+            bool success = false;
+            string message = "Match-room closure failed.";
+
+            string endpoint = matchmakingBaseUrl.TrimEnd('/')
+                + "/internal/matches/" + Uri.EscapeDataString(expectedMatchId)
+                + "/close?region=" + Uri.EscapeDataString(serverRegion)
+                + "&mode=core-breach";
+
+            for (int attempt = 1; attempt <= 3; attempt++)
+            {
+                using (var request = new UnityWebRequest(endpoint, "POST"))
+                {
+                    request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes("{}"));
+                    request.downloadHandler = new DownloadHandlerBuffer();
+                    request.timeout = 7;
+                    request.SetRequestHeader("Content-Type", "application/json");
+                    request.SetRequestHeader("Authorization", "Bearer " + gameServerToken);
+
+                    yield return request.SendWebRequest();
+                    if (request.result == UnityWebRequest.Result.Success
+                        && request.responseCode >= 200
+                        && request.responseCode < 300)
+                    {
+                        success = true;
+                        message = "Match-room closed and queue entries released.";
+                        break;
+                    }
+
+                    message = "Match-room close request failed (HTTP " + request.responseCode + ").";
+                }
+
+                if (!success && attempt < 3)
+                    yield return new WaitForSecondsRealtime(1.5f * attempt);
+            }
+
+            closeMatchRequestRunning = false;
+            if (success)
+                statusMessage = message;
+            else
+                Debug.LogError("AR STRIKE: " + message);
+
+            completed?.Invoke(success, message);
         }
 
         public bool TryGetAuthenticatedPlayerId(ulong clientNetworkId, out string playerId)

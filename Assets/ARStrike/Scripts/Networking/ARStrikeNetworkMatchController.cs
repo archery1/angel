@@ -44,6 +44,7 @@ namespace ARStrike.Networking
         private readonly List<ARStrikeNetworkPlayer> players = new List<ARStrikeNetworkPlayer>();
         private CoreBreachMatchState matchState;
         private bool matchStarted;
+        private bool matchRoomCloseRequested;
         private int lastPreparedRound;
         private ulong plantOwnerClientId;
         private ulong disarmOwnerClientId;
@@ -113,8 +114,25 @@ namespace ARStrike.Networking
                 return;
             }
 
-            if (matchState == null || matchState.Phase == MatchPhase.MatchOver)
+            if (matchState == null)
             {
+                SyncNetworkState();
+                return;
+            }
+
+            if (matchState.Phase == MatchPhase.MatchOver)
+            {
+                if (!matchRoomCloseRequested)
+                {
+                    matchRoomCloseRequested = true;
+                    NetworkManager manager = NetworkManager.Singleton;
+                    ARStrikeNetworkBootstrap bootstrap = manager != null
+                        ? manager.GetComponent<ARStrikeNetworkBootstrap>()
+                        : null;
+                    if (bootstrap != null && bootstrap.IsAuthenticatedDedicatedServer)
+                        bootstrap.CloseMatchRoom();
+                }
+
                 SyncNetworkState();
                 return;
             }

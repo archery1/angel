@@ -80,14 +80,16 @@ for required in ("[Rpc(SendTo.Server)]", "ApplyServerInput", "ServerPerformHitsc
 network_match = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMatchController.cs")
 for required in ("DiscoverSpawnedPlayers", "CanApproveConnection", "TryInteractServer",
                  "EvaluatePlantConditions", "EvaluateDisarmConditions", "TransferCoreCarrier",
-                 "ServerAssignTeam", "SyncNetworkState", "ObjectiveProgress", "ConnectedPlayerCount"):
+                 "ServerAssignTeam", "SyncNetworkState", "ObjectiveProgress", "ConnectedPlayerCount",
+                 "matchRoomCloseRequested", "bootstrap.CloseMatchRoom()"):
     assert required in network_match, f"Missing network match feature: {required}"
 
 network_bootstrap = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkBootstrap.cs")
 for required in ("StartDedicatedServer", "StartDevelopmentHost", "StartClient",
                  "ConnectionApprovalCallback", "VerifyJoinTicket", "ARSTRIKE_GAME_SERVER_TOKEN",
                  "ConnectionData", "response.Pending = true", "/internal/tickets/consume",
-                 "developmentHostRequested"):
+                 "developmentHostRequested", "ARSTRIKE_MATCH_ID", "CloseMatchRoom",
+                 "/internal/matches/", "ARSTRIKE_REGION"):
     assert required in network_bootstrap, f"Missing authenticated network bootstrap feature: {required}"
 
 auth_script = read("Assets/ARStrike/Scripts/Networking/ARStrikeUnityAuthentication.cs")
@@ -135,7 +137,9 @@ for required in ("export class QueueCoordinator", "export class MatchRoom",
                  "GAME_SERVER_SERVICE_TOKEN", "transactionSync", "RETURNING player_id",
                  "matched_waiting_for_server", "JOIN_TICKET_TTL_SECONDS", "verifyUnityIdToken",
                  "UNITY_PROJECT_ID", "player-auth.services.api.unity.com/.well-known/jwks.json",
-                 "authenticatedQueueRoute"):
+                 "authenticatedQueueRoute", "async releaseMatch(matchId)", "finished_at",
+                 "CREATE TABLE IF NOT EXISTS match_status", "match_closed",
+                 "queue.releaseMatch(matchId)"):
     assert required in worker, f"Missing matchmaking Worker security feature: {required}"
 
 worker_config = json.loads(read("cloudflare/ar-strike-matchmaking/wrangler.jsonc"))

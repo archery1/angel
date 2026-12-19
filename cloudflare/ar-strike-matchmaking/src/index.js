@@ -270,14 +270,38 @@ export class QueueCoordinator extends DurableObject {
       );
       ctx.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS matches (" +
-        "match_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, player_ids_json TEXT NOT NULL, provisioned INTEGER NOT NULL DEFAULT 0)"
+        "match_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, player_ids_json TEXT NOT NULL, provisioned INTEGER NOT NULL DEFAULT 0, finished_at INTEGER)"
       );
+      try {
+        ctx.storage.sql.exec("ALTER TABLE matches ADD COLUMN finished_at INTEGER");
+      } catch {
+        // Column already exists on upgraded SQLite-backed Durable Objects.
+      }
     });
   }
 
   async enqueue(playerId) {
     if (!validPlayerId(playerId)) throw new Error("invalid_player_id");
     const now = Date.now();
+    const previous = this.ctx.storage.sql.exec(
+      "SELECT match_id FROM queue_entries WHERE player_id = ?",
+      playerId
+    ).toArray()[0];
+    if (previous && previous.match_id) {
+      const previousMatch = this.ctx.storage.sql.exec(
+        "SELECT finished_at FROM matches WHERE match_id = ?",
+        previous.match_id
+      ).toArray()[0];
+      if (!previousMatch || previousMatch.finished_at == null) {
+        return await this.getStatus(playerId);
+      }
+      this.ctx.storage.sql.exec(
+        "DELETE FROM queue_entries WHERE player_id = ? AND match_id = ?",
+        playerId,
+        previous.match_id
+      );
+    }
+
     this.ctx.storage.sql.exec(
       "DELETE FROM queue_entries WHERE match_id IS NULL AND queued_at < ?",
       now - MAX_WAIT_MS
@@ -356,6 +380,21 @@ export class QueueCoordinator extends DurableObject {
       playerCount: JSON.parse(match.player_ids_json).length,
       matchedAt: row.matched_at
     };
+  }
+
+  async releaseMatch(matchId) {
+    if (!validMatchId(matchId)) throw new Error("invalid_match_id");
+    const now = Date.now();
+    const result = this.ctx.storage.sql.exec(
+      "UPDATE matches SET finished_at = COALESCE(finished_at, ?) WHERE match_id = ? AND finished_at IS NULL",
+      now,
+      matchId
+    );
+    this.ctx.storage.sql.exec(
+      "DELETE FROM queue_entries WHERE match_id = ?",
+      matchId
+    );
+    return { released: true, rowsChanged: result.rowsWritten || 0, matchId };
   }
 
   async alarm() {
@@ -438,6 +477,9 @@ export class MatchRoom extends DurableObject {
       ctx.storage.sql.exec(
         "CREATE INDEX IF NOT EXISTS idx_tickets_player ON join_tickets(match_id, player_id, expires_at)"
       );
+      ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS match_status (match_id TEXT PRIMARY KEY, closed_at INTEGER)"
+      );
     });
   }
 
@@ -462,6 +504,10 @@ export class MatchRoom extends DurableObject {
     }
 
     this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        "INSERT OR IGNORE INTO match_status(match_id, closed_at) VALUES(?, NULL)",
+        matchId
+      );
       for (const playerId of playerIds) {
         this.ctx.storage.sql.exec(
           "INSERT INTO match_players(player_id, match_id, joined_at) VALUES(?, ?, ?)",
@@ -482,6 +528,11 @@ export class MatchRoom extends DurableObject {
       playerId
     ).toArray()[0];
     if (!member) throw new Error("player_not_in_match");
+    const roomState = this.ctx.storage.sql.exec(
+      "SELECT closed_at FROM match_status WHERE match_id = ?",
+      matchId
+    ).toArray()[0];
+    if (roomState && roomState.closed_at != null) throw new Error("match_closed");
 
     const ttl = Math.max(30, Math.min(180, Number(ttlSeconds) || JOIN_TICKET_TTL_SECONDS));
     const now = Date.now();
@@ -491,6 +542,11 @@ export class MatchRoom extends DurableObject {
     const candidateHash = await sha256Hex(candidateTicket);
 
     return this.ctx.storage.transactionSync(() => {
+      const state = this.ctx.storage.sql.exec(
+        "SELECT closed_at FROM match_status WHERE match_id = ?",
+        matchId
+      ).toArray()[0];
+      if (state && state.closed_at != null) throw new Error("match_closed");
       this.ctx.storage.sql.exec(
         "DELETE FROM join_tickets WHERE match_id = ? AND player_id = ? AND consumed_at IS NULL AND expires_at <= ?",
         matchId,
@@ -529,11 +585,13 @@ export class MatchRoom extends DurableObject {
     const row = this.ctx.storage.sql.exec(
       "UPDATE join_tickets SET consumed_at = ? " +
       "WHERE ticket_hash = ? AND match_id = ? AND expires_at > ? AND consumed_at IS NULL " +
+      "AND EXISTS (SELECT 1 FROM match_status WHERE match_status.match_id = ? AND match_status.closed_at IS NULL) " +
       "RETURNING player_id, expires_at",
       now,
       hash,
       matchId,
-      now
+      now,
+      matchId
     ).toArray()[0];
 
     if (!row) return { approved: false, reason: "expired_or_already_used" };
@@ -546,12 +604,24 @@ export class MatchRoom extends DurableObject {
   }
 
   closeMatch(matchId) {
-    this.ctx.storage.sql.exec(
-      "UPDATE join_tickets SET consumed_at = ? WHERE match_id = ? AND consumed_at IS NULL",
-      Date.now(),
-      matchId
-    );
-    return { closed: true };
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        "INSERT OR IGNORE INTO match_status(match_id, closed_at) VALUES(?, NULL)",
+        matchId
+      );
+      this.ctx.storage.sql.exec(
+        "UPDATE match_status SET closed_at = COALESCE(closed_at, ?) WHERE match_id = ?",
+        now,
+        matchId
+      );
+      this.ctx.storage.sql.exec(
+        "UPDATE join_tickets SET consumed_at = ? WHERE match_id = ? AND consumed_at IS NULL",
+        now,
+        matchId
+      );
+    });
+    return { closed: true, matchId, closedAt: now };
   }
 }
 
@@ -705,13 +775,16 @@ export default {
 
     const closeRoute = path.match(/^\/internal\/matches\/([^/]+)\/close$/);
     if (closeRoute && method === "POST") {
-      if (!hasBearer(request, env.MATCHMAKING_SERVICE_TOKEN)) {
+      if (!hasBearer(request, env.GAME_SERVER_SERVICE_TOKEN)) {
         return json({ error: "unauthorized" }, 401);
       }
       const matchId = decodeURIComponent(closeRoute[1]);
       if (!validMatchId(matchId)) return json({ error: "invalid_match_id" }, 400);
-      await env.MATCH_ROOMS.getByName(matchId).closeMatch(matchId);
-      return json({ closed: true, matchId }, 200);
+      const route = parseRegionMode(url.searchParams.get("region") || "eu", url.searchParams.get("mode") || "core-breach");
+      if (!route) return json({ error: "unsupported_region_or_mode" }, 400);
+      const roomResult = await env.MATCH_ROOMS.getByName(matchId).closeMatch(matchId);
+      const queueResult = await env.MATCH_QUEUES.getByName(route.region + ":" + route.mode).releaseMatch(matchId);
+      return json({ closed: true, matchId, room: roomResult, queue: queueResult }, 200);
     }
 
     return json({ error: "not_found" }, 404);

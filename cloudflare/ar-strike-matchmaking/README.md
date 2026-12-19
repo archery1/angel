@@ -8,7 +8,7 @@ A dedicated Cloudflare Worker for trusted matchmaking coordination. It never sim
 - One SQLite-backed MatchRoom Durable Object per match.
 - Queue windows collect 2–8 players for up to 8 seconds, then assign a room.
 - Each player receives one 90-second opaque join ticket for that room. The same active ticket is returned while it remains valid.
-- Ticket consumption is atomic and single-use. The room stores a SHA-256 digest for validation and keeps the short-lived token only inside its private Durable Object storage so an authenticated backend can safely retry status reads.
+- Ticket consumption is atomic and single-use. When the authoritative dedicated server finishes the match, it closes the room, revokes unused tickets and releases queue records so all participants may search again. The room stores a SHA-256 digest for validation and keeps the short-lived token only inside its private Durable Object storage so an authenticated backend can safely retry status reads.
 - The matchmaker API and dedicated-server ticket-consumption API use different bearer secrets.
 - The worker exposes no public endpoint that accepts an arbitrary player ID. Only a trusted backend may call queue endpoints after it has verified a player identity.
 
