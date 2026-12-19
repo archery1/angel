@@ -30,8 +30,8 @@ namespace ARStrike.Gameplay
         private void SpawnPracticePlayer()
         {
             GameObject playerObject = new GameObject("Local_Practice_Player");
-            playerObject.transform.position = new Vector3(-23f, 0f, -22f);
-            playerObject.transform.rotation = Quaternion.Euler(0f, 45f, 0f);
+            playerObject.transform.position = new Vector3(-3.15f, 0f, -29f);
+            playerObject.transform.rotation = Quaternion.identity;
 
             CharacterController character = playerObject.AddComponent<CharacterController>();
             character.height = 1.85f;
@@ -68,10 +68,10 @@ namespace ARStrike.Gameplay
 
         private void SpawnPracticeTargets()
         {
-            CreateDummy("Practice_Target_01", new Vector3(-1f, 0.92f, 8f));
-            CreateDummy("Practice_Target_02", new Vector3(-8f, 0.92f, 15f));
-            CreateDummy("Practice_Target_03", new Vector3(7f, 0.92f, 17f));
-            CreateDummy("Practice_Target_04", new Vector3(14f, 0.92f, 9f));
+            CreateDummy("Practice_Target_Mid", new Vector3(0f, 0.92f, 10f));
+            CreateDummy("Practice_Target_Site_A", new Vector3(-23f, 0.92f, 10f));
+            CreateDummy("Practice_Target_Site_B", new Vector3(23f, 0.92f, 10f));
+            CreateDummy("Practice_Target_Center_Approach", new Vector3(0f, 0.92f, -7f));
         }
 
         private static void CreateDummy(string objectName, Vector3 position)
