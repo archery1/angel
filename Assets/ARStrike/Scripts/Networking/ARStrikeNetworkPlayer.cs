@@ -59,6 +59,7 @@ namespace ARStrike.Networking
         [Header("Server movement validation")]
         [SerializeField, Min(1f)] private float maxTurnRateDegreesPerSecond = 720f;
         [SerializeField, Min(1f)] private float maxInputRate = 30f;
+        private const float ServerInputTimeoutSeconds = 0.75f;
 
         private CharacterController characterController;
         private Transform cameraPivot;
@@ -813,12 +814,11 @@ namespace ARStrike.Networking
             if (lastServerInputTime > 0f && elapsed < 0.5f / maxInputRate)
                 return;
 
-            lastServerInputTime = now;
-
             if (!IsFinite(requestedMove.x) || !IsFinite(requestedMove.y)
                 || !IsFinite(requestedYaw) || !IsFinite(requestedPitch))
                 return;
 
+            lastServerInputTime = now;
             serverMoveInput = Vector2.ClampMagnitude(requestedMove, 1f);
 
             float allowedTurn = maxTurnRateDegreesPerSecond * Mathf.Clamp(elapsed, 0f, 0.25f);
@@ -908,6 +908,21 @@ namespace ARStrike.Networking
         {
             if (!IsAlive || characterController == null || !characterController.enabled)
                 return;
+
+            if (lastServerInputTime > 0f
+                && Time.unscaledTime - lastServerInputTime > ServerInputTimeoutSeconds)
+            {
+                serverMoveInput = Vector2.zero;
+                serverJumpRequested = false;
+                serverCrouched = false;
+                serverSprintHeld = false;
+                serverAiming = false;
+                serverFireHeld = false;
+                pendingSemiAutomaticShot = false;
+                aimingState.Value = false;
+                crouchedState.Value = false;
+                lastServerInputTime = Time.unscaledTime;
+            }
 
             ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
             if (match == null || !match.ServerAllowsMovement)
