@@ -29,6 +29,29 @@ namespace ARStrike.Editor
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWants())
                 return;
 
+            GenerateMultiplayerAssetsAdditively();
+        }
+
+        [InitializeOnLoadMethod]
+        private static void ScheduleInitialSceneGeneration()
+        {
+            EditorApplication.delayCall += () =>
+            {
+                if (Application.isBatchMode || EditorApplication.isCompiling || EditorApplication.isUpdating)
+                    return;
+
+                // Do not overwrite an existing arena. A missing first-run scene is generated
+                // automatically; existing user edits remain untouched.
+                if (System.IO.File.Exists(MultiplayerScenePath))
+                    return;
+
+                GenerateMultiplayerAssetsAdditively();
+                Debug.Log("AR STRIKE: First-run Core Breach arena, soldier prefab and mobile lobby were generated.");
+            };
+        }
+
+        private static void GenerateMultiplayerAssetsAdditively()
+        {
             EnsureFolder(RootFolder);
             EnsureFolder(SceneFolder);
             EnsureFolder(PrefabFolder);
@@ -40,7 +63,10 @@ namespace ARStrike.Editor
                 return;
             }
 
-            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            Scene previousScene = SceneManager.GetActiveScene();
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            EditorSceneManager.SetActiveScene(scene);
+
             ARStrikeArenaArtBuilder.CreateArena(scene);
             CreateNetworkManager(playerPrefab);
 
@@ -49,9 +75,8 @@ namespace ARStrike.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            Debug.Log(
-                "AR STRIKE multiplayer arena generated. Use the Network QA panel to start a development Host, " +
-                "Dedicated Server or Client. Direct UDP connectivity still requires a reachable server endpoint.");
+            EditorSceneManager.SetActiveScene(previousScene);
+            EditorSceneManager.CloseScene(scene, true);
         }
 
         private static GameObject CreateNetworkPlayerPrefab()

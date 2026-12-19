@@ -149,6 +149,10 @@ assert "ARStrikeArenaArtBuilder.CreateNetworkPlayerPrefab(PlayerPrefabPath)" in 
 assert "ARStrikeArenaArtBuilder.CreateArena(scene)" in multiplayer_builder
 assert "AddComponent<ARStrikeNetworkLobbyHud>()" in multiplayer_builder
 assert "AR STRIKE/Generate Multiplayer Arena Scene" in multiplayer_builder
+assert "InitializeOnLoadMethod" in multiplayer_builder
+assert "GenerateMultiplayerAssetsAdditively()" in multiplayer_builder
+assert "NewSceneMode.Additive" in multiplayer_builder
+assert "if (System.IO.File.Exists(MultiplayerScenePath))" in multiplayer_builder
 assert "ARStrike_NetworkPlayer.prefab" in multiplayer_builder
 assert "ARStrike_NetworkPrefabs.asset" in multiplayer_builder
 assert "networkPrefabList.Add(new NetworkPrefab { Prefab = playerPrefab })" in multiplayer_builder
