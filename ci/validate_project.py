@@ -23,6 +23,7 @@ assert "6000.7.1f1" in version, "Unexpected Unity Editor version"
 
 rules = read("Assets/ARStrike/Scripts/Core/GameRules.cs")
 assert "MinPlayersPerMatch = 2" in rules and "MaxPlayersPerMatch = 8" in rules
+assert "SprintSpeed = 6.2f" in rules and "WalkSpeed = 4.5f" in rules
 assert "RegulationRounds = 9" in rules and "RoundsToWin = 5" in rules
 assert "LoadoutPhaseSeconds = 12f" in rules and "RoundResultSeconds = 4f" in rules
 
@@ -109,7 +110,9 @@ for required in ("ammoByWeapon", "liveFreeWeaponSwap", "CreateLocalViewModel",
                  "NetworkVariable<int> hitConfirmSequence", "NetworkVariableReadPermission.Owner",
                  "HitConfirmSequence", "hitConfirmSequence.Value++", "HandleHitConfirmChanged",
                  "ShowHitConfirm", "viewModelBasePosition", "TriggerLocalShotFeedback",
-                 "UpdateViewModelMotion", "viewModelRecoil", "selected.FireMode == WeaponFireMode.Automatic"):
+                 "UpdateViewModelMotion", "viewModelRecoil", "selected.FireMode == WeaponFireMode.Automatic",
+                 "SetAimInput(bool pressed)", "SetSprintInput(bool pressed)", "SetAimServerRpc",
+                 "serverSprintHeld", "serverAiming ? 0.62f : 1f", "LookSensitivityMultiplier"):
     assert required in network_player, f"Missing multiplayer player/weapon presentation feature: {required}"
 
 network_match = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMatchController.cs")
@@ -156,7 +159,9 @@ for required in ("NetworkMobileAction.Fire", "NetworkMobileAction.Reload",
                  "VirtualJoystick", "ARStrikeNetworkLookPad", "ObjectiveProgress", "CurrentWeaponName",
                  "CreateMatchOverPanel", "StartNextMatch", "FIND NEXT MATCH", "Screen.safeArea",
                  "pressedColor", "Network_Safe_Area", "Network_Hit_Confirm",
-                 "ShowHitConfirm", "hitConfirmUntil", '"HIT"'):
+                 "ShowHitConfirm", "hitConfirmUntil", '"HIT"', "NetworkMobileAction.Aim",
+                 "NetworkMobileAction.Sprint", "CreateSensitivityControls", "SetLookSensitivityMultiplier",
+                 "ShowDamageFeedback", "Network_Damage_Flash"):
     assert required in network_hud, f"Missing multiplayer mobile HUD feature: {required}"
 
 site_volume = read("Assets/ARStrike/Scripts/Networking/CoreSiteVolume.cs")

@@ -86,6 +86,11 @@ namespace ARStrike.Networking
         private float nextInputSendTime;
         private float nextShotTime;
         private float movementSpreadMultiplier = 1f;
+        private float localLookSensitivityMultiplier = 1f;
+        private bool localAiming;
+        private bool serverAiming;
+        private bool localSprintHeld;
+        private bool serverSprintHeld;
         private Vector3 viewModelBasePosition;
         private Quaternion viewModelBaseRotation = Quaternion.identity;
         private float viewModelRecoil;
@@ -123,6 +128,7 @@ namespace ARStrike.Networking
         public int HitConfirmSequence { get { return hitConfirmSequence.Value; } }
         public float AimPitch { get { return aimPitch.Value; } }
         public bool IsReloading { get { return reloading; } }
+        public float LookSensitivityMultiplier { get { return localLookSensitivityMultiplier; } }
 
         internal Vector2 ServerMoveInput { get { return serverMoveInput; } }
         internal bool ServerFireHeld { get { return serverFireHeld; } }
@@ -182,6 +188,7 @@ namespace ARStrike.Networking
             crouchedState.OnValueChanged += HandleCrouchedChanged;
             roundSpawnState.OnValueChanged += HandleRoundSpawnStateChanged;
             hitConfirmSequence.OnValueChanged += HandleHitConfirmChanged;
+            damageSequence.OnValueChanged += HandleDamageChanged;
 
             ApplyTeamVisual(team.Value);
             ApplyAliveVisual(isAlive.Value);
@@ -209,6 +216,7 @@ namespace ARStrike.Networking
             crouchedState.OnValueChanged -= HandleCrouchedChanged;
             roundSpawnState.OnValueChanged -= HandleRoundSpawnStateChanged;
             hitConfirmSequence.OnValueChanged -= HandleHitConfirmChanged;
+            damageSequence.OnValueChanged -= HandleDamageChanged;
             weaponId.OnValueChanged -= HandleWeaponChanged;
 
             if (reloadCoroutine != null)
@@ -281,6 +289,7 @@ namespace ARStrike.Networking
             if (Input.GetMouseButton(1))
                 AddLookInput(new Vector2(Input.GetAxisRaw("Mouse X") * 2f, Input.GetAxisRaw("Mouse Y") * 2f));
 
+            SetSprintInput(Input.GetKey(KeyCode.LeftShift));
             if (Input.GetMouseButtonDown(0))
                 SetFireInput(true);
             else if (Input.GetMouseButtonUp(0))
@@ -301,9 +310,9 @@ namespace ARStrike.Networking
 
             nextInputSendTime = Time.unscaledTime + 1f / maxInputRate;
             if (IsServer)
-                ApplyServerInput(localMoveInput, localYaw, localPitch, localCrouched, localJumpRequested);
+                ApplyServerInput(localMoveInput, localYaw, localPitch, localCrouched, localSprintHeld, localJumpRequested);
             else
-                SubmitInputServerRpc(localMoveInput, localYaw, localPitch, localCrouched, localJumpRequested);
+                SubmitInputServerRpc(localMoveInput, localYaw, localPitch, localCrouched, localSprintHeld, localJumpRequested);
 
             localJumpRequested = false;
         }
@@ -321,9 +330,42 @@ namespace ARStrike.Networking
             if (!IsOwner)
                 return;
 
-            localYaw += delta.x * 0.12f;
-            localPitch = Mathf.Clamp(localPitch - delta.y * 0.12f, -82f, 82f);
+            float sensitivity = 0.12f * localLookSensitivityMultiplier * (localAiming ? 0.72f : 1f);
+            localYaw += delta.x * sensitivity;
+            localPitch = Mathf.Clamp(localPitch - delta.y * sensitivity, -82f, 82f);
             ApplyLocalAimRotation();
+        }
+
+        public void SetLookSensitivityMultiplier(float value)
+        {
+            if (!IsOwner)
+                return;
+            localLookSensitivityMultiplier = Mathf.Clamp(value, 0.5f, 2f);
+        }
+
+        public void SetAimInput(bool pressed)
+        {
+            if (!IsOwner)
+                return;
+            if (pressed && localSprintHeld)
+                pressed = false;
+            if (localAiming == pressed)
+                return;
+
+            localAiming = pressed;
+            if (IsServer)
+                ApplyServerAimInput(pressed);
+            else
+                SetAimServerRpc(pressed);
+        }
+
+        public void SetSprintInput(bool pressed)
+        {
+            if (!IsOwner)
+                return;
+            localSprintHeld = pressed;
+            if (pressed && localAiming)
+                SetAimInput(false);
         }
 
         public void SetFireInput(bool pressed)
@@ -551,6 +593,8 @@ namespace ARStrike.Networking
             float kick = CurrentWeapon == WeaponId.FreeRifleB ? 0.075f
                 : CurrentWeapon == WeaponId.PremiumRifleB ? 0.10f
                 : 0.055f;
+            if (localAiming)
+                kick *= 0.58f;
 
             viewModelRecoil = Mathf.Min(0.18f, viewModelRecoil + kick);
             nextLocalShotFeedbackTime = Time.unscaledTime + 1f / roundsPerSecond;
@@ -572,10 +616,13 @@ namespace ARStrike.Networking
 
             float movement = Mathf.Clamp01(localMoveInput.magnitude);
             float time = Time.unscaledTime;
-            float bob = Mathf.Sin(time * 10.5f) * 0.006f * movement;
-            float sway = Mathf.Sin(time * 5.2f) * 0.004f * movement;
+            bool sprinting = localSprintHeld && movement > 0.02f;
+            float gaitMultiplier = sprinting ? 1.45f : 1f;
+            float bob = Mathf.Sin(time * (sprinting ? 14f : 10.5f)) * 0.006f * movement * gaitMultiplier;
+            float sway = Mathf.Sin(time * 5.2f) * 0.004f * movement * gaitMultiplier;
+            Vector3 aimOffset = localAiming ? new Vector3(-0.22f, 0.12f, -0.10f) : Vector3.zero;
 
-            Vector3 targetPosition = viewModelBasePosition
+            Vector3 targetPosition = viewModelBasePosition + aimOffset
                 + new Vector3(sway, -Mathf.Abs(bob), -viewModelRecoil * 0.55f);
             Quaternion targetRotation = viewModelBaseRotation
                 * Quaternion.Euler(
@@ -584,6 +631,11 @@ namespace ARStrike.Networking
                     -sway * 160f);
 
             float blend = 1f - Mathf.Exp(-18f * Time.unscaledDeltaTime);
+            if (playerCamera != null)
+            {
+                float targetFov = localAiming ? 52f : localSprintHeld && movement > 0.02f ? 82f : 76f;
+                playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView, targetFov, blend);
+            }
             viewModelRoot.localPosition = Vector3.Lerp(viewModelRoot.localPosition, targetPosition, blend);
             viewModelRoot.localRotation = Quaternion.Slerp(viewModelRoot.localRotation, targetRotation, blend);
             viewModelRecoil = Mathf.MoveTowards(viewModelRecoil, 0f, Time.unscaledDeltaTime * 0.95f);
@@ -635,13 +687,14 @@ namespace ARStrike.Networking
             float requestedYaw,
             float requestedPitch,
             bool requestedCrouch,
+            bool requestedSprint,
             bool jumpRequested,
             RpcParams rpcParams = default)
         {
             if (rpcParams.Receive.SenderClientId != OwnerClientId)
                 return;
 
-            ApplyServerInput(requestedMove, requestedYaw, requestedPitch, requestedCrouch, jumpRequested);
+            ApplyServerInput(requestedMove, requestedYaw, requestedPitch, requestedCrouch, requestedSprint, jumpRequested);
         }
 
         private void ApplyServerInput(
@@ -649,6 +702,7 @@ namespace ARStrike.Networking
             float requestedYaw,
             float requestedPitch,
             bool requestedCrouch,
+            bool requestedSprint,
             bool jumpRequested)
         {
             if (!IsServer || !IsAlive || !IsSpawned)
@@ -674,10 +728,27 @@ namespace ARStrike.Networking
             serverPitch += Mathf.Clamp(pitchDelta, -allowedTurn, allowedTurn);
             serverPitch = Mathf.Clamp(serverPitch, -82f, 82f);
             serverCrouched = requestedCrouch;
+            serverSprintHeld = requestedSprint && !serverCrouched && serverMoveInput.sqrMagnitude > 0.02f;
+            if (serverSprintHeld)
+                serverAiming = false;
             crouchedState.Value = serverCrouched;
             serverJumpRequested |= jumpRequested;
             aimPitch.Value = serverPitch;
             transform.rotation = Quaternion.Euler(0f, serverYaw, 0f);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void SetAimServerRpc(bool pressed, RpcParams rpcParams = default)
+        {
+            if (rpcParams.Receive.SenderClientId == OwnerClientId)
+                ApplyServerAimInput(pressed);
+        }
+
+        private void ApplyServerAimInput(bool pressed)
+        {
+            if (!IsServer)
+                return;
+            serverAiming = pressed && !serverSprintHeld && IsAlive;
         }
 
         [Rpc(SendTo.Server)]
@@ -742,6 +813,8 @@ namespace ARStrike.Networking
                 serverMoveInput = Vector2.zero;
                 serverJumpRequested = false;
                 serverCrouched = false;
+                serverSprintHeld = false;
+                serverAiming = false;
                 crouchedState.Value = false;
             }
 
@@ -755,10 +828,13 @@ namespace ARStrike.Networking
             if (planar.sqrMagnitude > 1f)
                 planar.Normalize();
 
-            float speed = serverCrouched ? GameRules.CrouchSpeed : GameRules.WalkSpeed;
+            float speed = serverCrouched ? GameRules.CrouchSpeed
+                : serverSprintHeld ? GameRules.SprintSpeed : GameRules.WalkSpeed;
             movementSpreadMultiplier = serverCrouched
                 ? (serverMoveInput.sqrMagnitude > 0.02f ? 1.2f : 0.78f)
                 : (serverMoveInput.sqrMagnitude > 0.02f ? 1.55f : 1f);
+            if (serverSprintHeld)
+                movementSpreadMultiplier *= 1.45f;
 
             if (!characterController.isGrounded)
                 movementSpreadMultiplier *= 1.5f;
@@ -813,7 +889,7 @@ namespace ARStrike.Networking
         private void ServerPerformHitscan(WeaponDefinition selected)
         {
             Vector3 origin = transform.position + Vector3.up * (serverCrouched ? 0.98f : 1.58f);
-            float spread = selected.SpreadDegrees * movementSpreadMultiplier;
+            float spread = selected.SpreadDegrees * movementSpreadMultiplier * (serverAiming ? 0.62f : 1f);
             Vector2 offset = UnityEngine.Random.insideUnitCircle * Mathf.Tan(spread * Mathf.Deg2Rad);
             Quaternion aim = Quaternion.Euler(serverPitch, serverYaw, 0f);
             Vector3 direction = aim * (Vector3.forward
@@ -865,6 +941,8 @@ namespace ARStrike.Networking
                 serverFireHeld = false;
                 pendingSemiAutomaticShot = false;
                 serverMoveInput = Vector2.zero;
+                serverSprintHeld = false;
+                serverAiming = false;
 
                 ARStrikeNetworkMatchController.Instance?.HandlePlayerEliminated(this);
             }
@@ -1044,6 +1122,8 @@ namespace ARStrike.Networking
             serverMoveInput = Vector2.zero;
             serverFireHeld = false;
             pendingSemiAutomaticShot = false;
+            serverSprintHeld = false;
+            serverAiming = false;
             serverCrouched = false;
             reloading = false;
 
@@ -1076,6 +1156,11 @@ namespace ARStrike.Networking
         private void HandleAliveChanged(bool previous, bool current)
         {
             ApplyAliveVisual(current);
+            if (IsOwner && !current)
+            {
+                SetAimInput(false);
+                SetSprintInput(false);
+            }
             if (IsOwner && current)
             {
                 spectateTarget = null;
@@ -1124,6 +1209,8 @@ namespace ARStrike.Networking
             localPitch = 0f;
             localMoveInput = Vector2.zero;
             localCrouched = false;
+            SetAimInput(false);
+            SetSprintInput(false);
             localFireHeld = false;
             spectateTarget = null;
 
@@ -1252,6 +1339,12 @@ namespace ARStrike.Networking
         {
             if (IsOwner && current != previous && mobileHud != null)
                 mobileHud.ShowHitConfirm();
+        }
+
+        private void HandleDamageChanged(int previous, int current)
+        {
+            if (IsOwner && current != previous && mobileHud != null)
+                mobileHud.ShowDamageFeedback();
         }
 
         private static bool IsFinite(float value)

@@ -17,7 +17,11 @@ namespace ARStrike.Networking
         private Text matchText;
         private Text objectiveText;
         private Text hitConfirmText;
+        private Text lookSensitivityText;
+        private Image damageOverlay;
+        private float damageFeedbackUntil;
         private float hitConfirmUntil;
+        private const string LookSensitivityPreference = "ARSTRIKE_LOOK_SENSITIVITY";
         private GameObject matchOverPanel;
         private Text matchOverResultText;
         private Text nextMatchButtonText;
@@ -48,6 +52,7 @@ namespace ARStrike.Networking
 
             ARStrikeNetworkMobileHud hud = canvasObject.AddComponent<ARStrikeNetworkMobileHud>();
             hud.player = owner;
+            owner.SetLookSensitivityMultiplier(PlayerPrefs.GetFloat(LookSensitivityPreference, 1f));
             hud.Build();
             return hud;
         }
@@ -86,6 +91,7 @@ namespace ARStrike.Networking
             objectiveText = CreateText("Network_Objective", root,
                 new Vector2(0.31f, 0.82f), new Vector2(0.69f, 0.9f), "", 20, TextAnchor.MiddleCenter);
 
+            CreateSensitivityControls(root);
             CreateCrosshair(root);
             hitConfirmText = CreateText("Network_Hit_Confirm", root,
                 new Vector2(0.455f, 0.515f), new Vector2(0.545f, 0.565f),
@@ -106,8 +112,17 @@ namespace ARStrike.Networking
                 new Vector2(0.73f, 0.47f), new Vector2(108f, 82f));
             CreateAction(root, "WEAPON", NetworkMobileAction.SwapFreeWeapon,
                 new Vector2(0.70f, 0.57f), new Vector2(118f, 78f));
+            CreateAction(root, "AIM", NetworkMobileAction.Aim,
+                new Vector2(0.88f, 0.58f), new Vector2(118f, 78f));
+            CreateAction(root, "SPRINT", NetworkMobileAction.Sprint,
+                new Vector2(0.14f, 0.43f), new Vector2(132f, 82f));
 
             CreateMatchOverPanel(root);
+            damageOverlay = CreateImage("Network_Damage_Flash", root,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                new Color(0.82f, 0.035f, 0.025f, 0f)).GetComponent<Image>();
+            damageOverlay.raycastTarget = false;
+            damageOverlay.transform.SetAsLastSibling();
             UpdateHud();
         }
 
@@ -119,6 +134,13 @@ namespace ARStrike.Networking
             if (hitConfirmText != null && hitConfirmText.enabled
                 && Time.unscaledTime >= hitConfirmUntil)
                 hitConfirmText.enabled = false;
+
+            if (damageOverlay != null)
+            {
+                Color flash = damageOverlay.color;
+                flash.a = 0.28f * Mathf.Clamp01((damageFeedbackUntil - Time.unscaledTime) / 0.38f);
+                damageOverlay.color = flash;
+            }
 
             if (Time.unscaledTime >= refreshAt)
             {
@@ -137,6 +159,49 @@ namespace ARStrike.Networking
             hitConfirmText.color = new Color(1f, 0.78f, 0.25f, 0.95f);
             hitConfirmText.enabled = true;
             hitConfirmUntil = Time.unscaledTime + 0.24f;
+        }
+
+        public void ShowDamageFeedback()
+        {
+            if (damageOverlay == null)
+                return;
+            damageFeedbackUntil = Time.unscaledTime + 0.38f;
+        }
+
+        private void CreateSensitivityControls(RectTransform root)
+        {
+            CreateSensitivityButton(root, "-", new Vector2(0.035f, 0.84f),
+                () => AdjustSensitivity(-0.1f));
+            lookSensitivityText = CreateText("Network_Look_Sensitivity", root,
+                new Vector2(0.07f, 0.81f), new Vector2(0.195f, 0.87f), "LOOK 100%", 16, TextAnchor.MiddleCenter);
+            CreateSensitivityButton(root, "+", new Vector2(0.23f, 0.84f),
+                () => AdjustSensitivity(0.1f));
+        }
+
+        private void CreateSensitivityButton(RectTransform root, string label, Vector2 anchor, System.Action action)
+        {
+            GameObject buttonObject = CreateImage("Look_Sensitivity_" + label, root,
+                anchor, anchor, Vector2.zero, new Vector2(76f, 68f),
+                new Color(0.05f, 0.09f, 0.14f, 0.64f));
+            Button button = buttonObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.ColorTint;
+            button.onClick.AddListener(() => action());
+            Text buttonText = CreateText("Look_Sensitivity_Label_" + label,
+                buttonObject.transform as RectTransform, Vector2.zero, Vector2.one,
+                label, 28, TextAnchor.MiddleCenter);
+            buttonText.raycastTarget = false;
+        }
+
+        private void AdjustSensitivity(float delta)
+        {
+            if (player == null)
+                return;
+            float next = Mathf.Clamp(player.LookSensitivityMultiplier + delta, 0.5f, 2f);
+            player.SetLookSensitivityMultiplier(next);
+            PlayerPrefs.SetFloat(LookSensitivityPreference, next);
+            PlayerPrefs.Save();
+            if (lookSensitivityText != null)
+                lookSensitivityText.text = "LOOK " + Mathf.RoundToInt(next * 100f) + "%";
         }
 
         private void ApplySafeArea()
@@ -171,6 +236,8 @@ namespace ARStrike.Networking
             if (ammoText != null)
                 ammoText.text = player.CurrentWeaponName + "\n"
                     + player.MagazineRounds + "  /  " + player.ReserveRounds;
+            if (lookSensitivityText != null)
+                lookSensitivityText.text = "LOOK " + Mathf.RoundToInt(player.LookSensitivityMultiplier * 100f) + "%";
 
             ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
             if (matchText != null)
@@ -378,6 +445,12 @@ namespace ARStrike.Networking
                 case NetworkMobileAction.Crouch:
                     player.SetCrouch(pressed);
                     break;
+                case NetworkMobileAction.Aim:
+                    player.SetAimInput(pressed);
+                    break;
+                case NetworkMobileAction.Sprint:
+                    player.SetSprintInput(pressed);
+                    break;
                 case NetworkMobileAction.SwapFreeWeapon:
                     if (pressed)
                     {
@@ -497,7 +570,9 @@ namespace ARStrike.Networking
         Interact = 2,
         Jump = 3,
         Crouch = 4,
-        SwapFreeWeapon = 5
+        SwapFreeWeapon = 5,
+        Aim = 6,
+        Sprint = 7
     }
 
     public sealed class ARStrikeNetworkLookPad : MonoBehaviour, IDragHandler
