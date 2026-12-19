@@ -90,7 +90,7 @@ for required in ("EnrichSoldier", "EnrichThirdPersonWeapons", "EnrichArena",
                  "Operator_Equipment_Details", "Weapon_Detail_Set", "Industrial_Art_Detail_Set",
                  "Knee_Pad_", "Radio_Antenna", "Precision_Optic_Tube",
                  "Upgrade Existing Arena and Player Visuals", "PrefabUtility.LoadPrefabContents",
-                 "EditorSceneManager.OpenScene"):
+                 "EditorSceneManager.OpenScene", "material.enableInstancing = true"):
     assert required in visual_upgrade, f"Missing generated tactical visual upgrade: {required}"
 assert "ARStrikeVisualUpgradeBuilder.EnrichSoldier(player.transform)" in arena_art
 assert "ARStrikeVisualUpgradeBuilder.EnrichThirdPersonWeapons(player.transform)" in arena_art

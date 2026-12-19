@@ -279,6 +279,8 @@ namespace ARStrike.Editor
                 material.color = color;
                 EditorUtility.SetDirty(material);
             }
+            material.enableInstancing = true;
+            EditorUtility.SetDirty(material);
             Cache[name] = material;
             return material;
         }
