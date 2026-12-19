@@ -18,6 +18,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -28,3 +33,6 @@ jobs:
 
       - name: Validate Unity project and gameplay sources
         run: python3 ci/validate_project.py
+
+      - name: Check matchmaking Worker JavaScript syntax
+        run: node --check cloudflare/ar-strike-matchmaking/src/index.js

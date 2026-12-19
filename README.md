@@ -19,33 +19,35 @@ Android-first tactical team shooter. The original game mode is **Core Breach**, 
 - A one-hit armor vest component.
 - A respawning practice-target component and a greybox practice-scene generator.
 - Pure C# Core Breach match and objective state machines, covered by CI tests.
-- A separate server-authoritative multiplayer source layer: network player, round coordinator, objective-site validation, player/team/health/ammo/vest NetworkVariables and touch controls.
-- A Unity Editor generator for the multiplayer scene and network player prefab.
+- A server-authoritative multiplayer source layer, Unity multiplayer scene/prefab generator and mobile network HUD.
+- Authenticated server connection approval with short-lived single-use join tickets, plus a dedicated Cloudflare matchmaking Worker using separate queue and match-room Durable Objects.
 
 ## Create the offline practice scene
 
 1. Open the repository with Unity Editor **6000.7.1f1**.
-2. Allow Package Manager to resolve `Packages/manifest.json`.
+2. Allow Package Manager to resolve Packages/manifest.json.
 3. Select **AR STRIKE > Generate Prototype Arena Scene**.
-4. Open `Assets/ARStrike/Scenes/ARStrike_Prototype.unity` and press Play.
-5. Editor controls: WASD, hold right mouse button to look, left mouse button to fire, R to reload, Ctrl to crouch and Space to jump. Android uses the on-screen joystick, look surface and action controls.
+4. Open Assets/ARStrike/Scenes/ARStrike_Prototype.unity and press Play. Editor controls: WASD, hold right mouse button to look, left mouse button to fire, R to reload, Ctrl to crouch and Space to jump. Android uses the on-screen joystick, look surface and action controls.
 
 ## Create the multiplayer test scene
 
 1. Select **AR STRIKE > Generate Multiplayer Arena Scene**.
-2. Open `Assets/ARStrike/Scenes/ARStrike_Multiplayer.unity`.
+2. Open Assets/ARStrike/Scenes/ARStrike_Multiplayer.unity.
 3. Press Play and use the development-only Network QA panel.
-4. Start **Host (QA)** in one instance and join from a second instance using the host's reachable address.
-5. For a server process, launch a build with `--ar-server --ar-port=7777`. Join with `--ar-client --ar-address=SERVER_IP --ar-port=7777`.
+4. Start **Host (QA)** in one instance and join from a second instance using the host's reachable address. This bypass is limited to Editor/Development builds.
+5. For a production dedicated server, set ARSTRIKE_GAME_SERVER_TOKEN in the server process environment and start with --ar-server --ar-match-id=MATCH_ID --ar-port=7777.
 
-The direct Unity Transport path is for local/LAN integration testing. A reachable public server, firewall/UDP configuration, Unity Authentication or signed join-ticket validation, Relay or dedicated-server hosting, matchmaking and production operations are not yet configured. Host mode is not the production competitive topology.
+Clients must receive matchId and a short-lived joinTicket from the trusted matchmaking backend and set them with ARStrikeNetworkBootstrap.SetJoinTicket(...) before StartClient(). QA clients can use --ar-client --ar-address=SERVER_IP --ar-port=7777 --ar-match-id=MATCH_ID --ar-ticket=OPAQUE_TICKET.
 
-## Competitive rules
+## Matchmaking Worker
 
-See `Assets/ARStrike/Docs/CORE_BREACH_RULESET.md`.
+See cloudflare/ar-strike-matchmaking/README.md. The Worker source and SQLite-backed Durable Objects coordinate internal matchmaking and one-time ticket consumption. It requires two Cloudflare secrets and a real, publicly reachable Unity dedicated-server endpoint. The upstream identity provider must call the queue API only after verifying the player identity. Until a host and identity provider are configured, queue results intentionally remain matched_waiting_for_server.
 
-## Multiplayer architecture and release status
+## Competitive rules and architecture
 
-See `Assets/ARStrike/Docs/NETWORKING_PLAN.md` and `Assets/ARStrike/Docs/ROADMAP.md`.
+- Core Breach rules: Assets/ARStrike/Docs/CORE_BREACH_RULESET.md
+- Networking architecture and release gates: Assets/ARStrike/Docs/NETWORKING_PLAN.md
 
-GitHub Actions compiles and runs the pure C# domain test project and statically validates the Unity source structure. It does **not** run the Unity Editor, compile the Unity assemblies, generate the scenes/prefab, build an APK, prove multiplayer connectivity or deploy Cloudflare services. Those steps remain release gates until an actual Unity build environment and the required service configuration are available.
+## Validation boundaries
+
+GitHub Actions compiles and tests the pure C# domain rules, validates project/source structure and checks the matchmaking Worker JavaScript syntax. It does **not** run the Unity Editor, compile Unity assemblies, generate scenes/prefabs, build an APK, prove multiplayer connectivity or provision game servers. Those remain release gates.

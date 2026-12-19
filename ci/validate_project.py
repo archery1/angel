@@ -84,8 +84,14 @@ for required in ("DiscoverSpawnedPlayers", "CanApproveConnection", "TryInteractS
 
 network_bootstrap = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkBootstrap.cs")
 for required in ("StartDedicatedServer", "StartDevelopmentHost", "StartClient",
-                 "SetConnectionData", "ConnectionApprovalCallback", "--ar-server", "--ar-client"):
-    assert required in network_bootstrap, f"Missing network bootstrap feature: {required}"
+                 "ConnectionApprovalCallback", "VerifyJoinTicket", "ARSTRIKE_GAME_SERVER_TOKEN",
+                 "ConnectionData", "response.Pending = true", "/internal/tickets/consume",
+                 "developmentHostRequested"):
+    assert required in network_bootstrap, f"Missing authenticated network bootstrap feature: {required}"
+
+ticket_dto = read("Assets/ARStrike/Scripts/Networking/ARStrikeJoinTicket.cs")
+for required in ("ARStrikeJoinTicketPayload", "matchId", "ticket", "ARStrikeTicketConsumeResponse"):
+    assert required in ticket_dto, f"Missing join-ticket payload field: {required}"
 
 network_hud = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMobileHud.cs")
 for required in ("NetworkMobileAction.Fire", "NetworkMobileAction.Reload",
@@ -113,17 +119,30 @@ assert "AddSceneToBuildSettings(ScenePath)" in practice_builder
 assert "EditorBuildSettings.scenes = new[]" not in practice_builder, "Practice scene generation must preserve other enabled scenes"
 assert "AddSceneToBuildSettings(MultiplayerScenePath)" in multiplayer_builder
 
-read("Assets/ARStrike/Scripts/Gameplay/ARStrikeGameBootstrap.cs")
-read("Assets/ARStrike/Scripts/Combat/TrainingDummy.cs")
+worker = read("cloudflare/ar-strike-matchmaking/src/index.js")
+for required in ("export class QueueCoordinator", "export class MatchRoom",
+                 "/internal/tickets/consume", "MATCHMAKING_SERVICE_TOKEN",
+                 "GAME_SERVER_SERVICE_TOKEN", "transactionSync", "RETURNING player_id",
+                 "matched_waiting_for_server", "JOIN_TICKET_TTL_SECONDS"):
+    assert required in worker, f"Missing matchmaking Worker security feature: {required}"
+
+worker_config = json.loads(read("cloudflare/ar-strike-matchmaking/wrangler.jsonc"))
+assert worker_config["name"] == "ar-strike-matchmaking"
+bindings = {item["name"]: item["class_name"] for item in worker_config["durable_objects"]["bindings"]}
+assert bindings.get("MATCH_QUEUES") == "QueueCoordinator"
+assert bindings.get("MATCH_ROOMS") == "MatchRoom"
+migration = worker_config["migrations"][0]
+assert set(migration["new_sqlite_classes"]) == {"QueueCoordinator", "MatchRoom"}
+
+read("cloudflare/ar-strike-matchmaking/README.md")
 read("Assets/ARStrike/Docs/CORE_BREACH_RULESET.md")
 read("Assets/ARStrike/Docs/NETWORKING_PLAN.md")
 read("ci/DomainRulesTests/ARStrike.DomainRulesTests.csproj")
 read("ci/DomainRulesTests/Program.cs")
 read("ci/DomainRulesTests/UnityEngineStubs.cs")
-
 source_files = list((ROOT / "Assets/ARStrike").rglob("*.cs"))
 assert source_files, "No C# source files found"
 assert all(path.stat().st_size > 0 for path in source_files), "An empty C# source file was found"
 
-print(f"Validated {len(source_files)} C# files, NGO/Transport package versions, weapon/ammo rules, Core Breach state machines and server-authoritative network source wiring.")
-print("This is repository/source validation only; Unity Editor compilation, actual prefab/scene generation, Android device testing, public server hosting and Cloudflare deployment remain separate release gates.")
+print(f"Validated {len(source_files)} C# files, NGO/Transport package versions, weapon/ammo rules, Core Breach state machines, authenticated ticket approval and Cloudflare matchmaking contracts.")
+print("This is repository/source validation only; Unity Editor compilation, scene/prefab generation, Android device testing and public dedicated-server connectivity remain separate release gates.")

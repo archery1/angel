@@ -1,0 +1,62 @@
+# AR STRIKE Matchmaking Worker
+
+A dedicated Cloudflare Worker for trusted matchmaking coordination. It never simulates real-time player movement, weapon fire, hit detection or match state; those remain on the Unity dedicated server.
+
+## Architecture
+
+- One SQLite-backed QueueCoordinator Durable Object per region and mode (for example **eu:core-breach**).
+- One SQLite-backed MatchRoom Durable Object per match.
+- Queue windows collect 2–8 players for up to 8 seconds, then assign a room.
+- Each player receives one 90-second opaque join ticket for that room. The same active ticket is returned while it remains valid.
+- Ticket consumption is atomic and single-use. The room stores a SHA-256 digest for validation and keeps the short-lived token only inside its private Durable Object storage so an authenticated backend can safely retry status reads.
+- The matchmaker API and dedicated-server ticket-consumption API use different bearer secrets.
+- The worker exposes no public endpoint that accepts an arbitrary player ID. Only a trusted backend may call queue endpoints after it has verified a player identity.
+
+## Endpoints
+
+All routes are HTTPS and internal-service only.
+
+    GET /health
+    POST /internal/queue/{region}/core-breach/join
+    GET /internal/queue/{region}/core-breach/status?playerId=...
+    POST /internal/queue/{region}/core-breach/leave
+    POST /internal/tickets/consume
+    POST /internal/matches/{matchId}/close
+
+Queue routes require the MATCHMAKING_SERVICE_TOKEN. The ticket-consumption route requires GAME_SERVER_SERVICE_TOKEN. The close route requires MATCHMAKING_SERVICE_TOKEN.
+
+Supported regions are **eu**, **us**, and **asia**; supported mode is **core-breach**.
+
+## Configuration
+
+Cloudflare Worker secrets (never commit these values):
+
+- **MATCHMAKING_SERVICE_TOKEN**: used only by the trusted identity/matchmaking backend.
+- **GAME_SERVER_SERVICE_TOKEN**: used only by the Unity dedicated-server process.
+
+Worker variables:
+
+- **GAME_SERVER_HOST**: public DNS name or IP address of the dedicated game server. Do not include a scheme or path.
+- **GAME_SERVER_PORT**: public UDP port, default **7777**.
+
+Unity dedicated-server process environment:
+
+- **ARSTRIKE_GAME_SERVER_TOKEN**: must equal the Cloudflare GAME_SERVER_SERVICE_TOKEN.
+- **ARSTRIKE_MATCHMAKING_URL**: optional; defaults to **https://ar-strike-matchmaking.zojajiali4.workers.dev**.
+- **ARSTRIKE_MATCH_ID**: match ID assigned by the trusted backend; alternatively pass **--ar-match-id=...**.
+
+The Unity client receives matchId and joinTicket from the trusted matchmaking backend and passes them to ARStrikeNetworkBootstrap.SetJoinTicket(...). For the current QA command-line path, the client can use **--ar-match-id=... --ar-ticket=...**. Never put either service secret in an Android build.
+
+## Important release boundary
+
+This Worker coordinates queue and ticket state, but it does not provision a cloud VM/container or open UDP ports. GAME_SERVER_HOST must point to a real, reachable Unity dedicated server. The upstream identity provider must authenticate users before it calls the internal queue API. Until that backend and a game-server host are connected, the Worker can form rooms but reports matched_waiting_for_server; it does not pretend a playable internet match is available.
+
+## Deploy with Wrangler
+
+From this directory:
+
+1. Run **npx wrangler deploy**.
+2. Set MATCHMAKING_SERVICE_TOKEN and GAME_SERVER_SERVICE_TOKEN with **npx wrangler secret put ...**.
+3. Set GAME_SERVER_HOST after a dedicated server has been provisioned and its UDP port is reachable.
+
+The repository CI checks source contracts and JavaScript syntax. A live Worker health check and end-to-end Unity test remain separate release gates.
