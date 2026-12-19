@@ -32,6 +32,7 @@ namespace ARStrike.Networking
         private string statusMessage = "Offline";
         private string matchmakingBaseUrl;
         private string gameServerToken;
+        private string serverLeaseToken;
         private string expectedMatchId;
         private string joinTicket;
         private bool callbacksRegistered;
@@ -58,6 +59,7 @@ namespace ARStrike.Networking
                 matchmakingBaseUrl = DefaultMatchmakingUrl;
 
             gameServerToken = Environment.GetEnvironmentVariable("ARSTRIKE_GAME_SERVER_TOKEN");
+            serverLeaseToken = Environment.GetEnvironmentVariable("ARSTRIKE_SERVER_LEASE_TOKEN");
             expectedMatchId = Environment.GetEnvironmentVariable("ARSTRIKE_MATCH_ID");
             string configuredRegion = Environment.GetEnvironmentVariable("ARSTRIKE_REGION");
             if (!string.IsNullOrWhiteSpace(configuredRegion))
@@ -142,6 +144,7 @@ namespace ARStrike.Networking
 
             if (string.IsNullOrWhiteSpace(expectedMatchId)
                 || string.IsNullOrWhiteSpace(gameServerToken)
+                || string.IsNullOrWhiteSpace(serverLeaseToken)
                 || string.IsNullOrWhiteSpace(publicServerAddress)
                 || publicServerPort == 0
                 || (serverRegion != "eu" && serverRegion != "us" && serverRegion != "asia"))
@@ -262,6 +265,7 @@ namespace ARStrike.Networking
                     && networkManager.IsServer
                     && !networkManager.IsHost
                     && !string.IsNullOrWhiteSpace(gameServerToken)
+                    && !string.IsNullOrWhiteSpace(serverLeaseToken)
                     && !string.IsNullOrWhiteSpace(expectedMatchId);
             }
         }
@@ -296,10 +300,15 @@ namespace ARStrike.Networking
                     : "/internal/servers/register";
 
                 string jsonBody = registered
-                    ? JsonUtility.ToJson(new ARStrikeServerMatchRequest { matchId = expectedMatchId })
+                    ? JsonUtility.ToJson(new ARStrikeServerMatchRequest
+                    {
+                        matchId = expectedMatchId,
+                        leaseToken = serverLeaseToken
+                    })
                     : JsonUtility.ToJson(new ARStrikeServerRegistrationRequest
                     {
                         matchId = expectedMatchId,
+                        leaseToken = serverLeaseToken,
                         address = publicServerAddress,
                         port = publicServerPort
                     });
@@ -323,6 +332,15 @@ namespace ARStrike.Networking
                         registered = true;
                         retryDelay = 2f;
                         statusMessage = "Match server registered; UDP endpoint heartbeat active.";
+                    }
+                    else if (request.responseCode == 409)
+                    {
+                        matchRoomClosed = true;
+                        registered = false;
+                        statusMessage = "Dedicated-server lease was fenced or the match is closed. Shutting down this server instance.";
+                        if (networkManager != null && networkManager.IsListening)
+                            networkManager.Shutdown();
+                        break;
                     }
                     else
                     {
