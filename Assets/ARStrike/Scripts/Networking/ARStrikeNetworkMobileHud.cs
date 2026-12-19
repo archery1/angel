@@ -497,16 +497,26 @@ namespace ARStrike.Networking
         private static void CreateCrosshair(RectTransform root)
         {
             Color color = new Color(0.92f, 1f, 0.96f, 0.9f);
-            CreateImage("Network_Crosshair_Center", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(7f, 7f), color);
-            CreateImage("Network_Crosshair_Top", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(0f, 14f), new Vector2(3f, 11f), color);
-            CreateImage("Network_Crosshair_Bottom", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(0f, -14f), new Vector2(3f, 11f), color);
-            CreateImage("Network_Crosshair_Left", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(-14f, 0f), new Vector2(11f, 3f), color);
-            CreateImage("Network_Crosshair_Right", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(14f, 0f), new Vector2(11f, 3f), color);
+            CreateCrosshairPart("Network_Crosshair_Center", root, Vector2.zero, new Vector2(7f, 7f), color);
+            CreateCrosshairPart("Network_Crosshair_Top", root, new Vector2(0f, 14f), new Vector2(3f, 11f), color);
+            CreateCrosshairPart("Network_Crosshair_Bottom", root, new Vector2(0f, -14f), new Vector2(3f, 11f), color);
+            CreateCrosshairPart("Network_Crosshair_Left", root, new Vector2(-14f, 0f), new Vector2(11f, 3f), color);
+            CreateCrosshairPart("Network_Crosshair_Right", root, new Vector2(14f, 0f), new Vector2(11f, 3f), color);
+        }
+
+        private static void CreateCrosshairPart(
+            string objectName,
+            RectTransform root,
+            Vector2 position,
+            Vector2 size,
+            Color color)
+        {
+            GameObject part = CreateImage(
+                objectName, root,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                position, size, color);
+            Image image = part.GetComponent<Image>();
+            image.raycastTarget = false;
         }
 
         private static GameObject CreateImage(
