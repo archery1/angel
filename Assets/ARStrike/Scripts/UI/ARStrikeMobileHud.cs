@@ -240,16 +240,26 @@ namespace ARStrike.UI
         private void CreateCrosshair(RectTransform root)
         {
             Color crosshair = new Color(0.92f, 1f, 0.96f, 0.9f);
-            CreateImage("Crosshair_Center", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(8f, 8f), crosshair);
-            CreateImage("Crosshair_Top", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(0f, 15f), new Vector2(3f, 12f), crosshair);
-            CreateImage("Crosshair_Bottom", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(0f, -15f), new Vector2(3f, 12f), crosshair);
-            CreateImage("Crosshair_Left", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(-15f, 0f), new Vector2(12f, 3f), crosshair);
-            CreateImage("Crosshair_Right", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(15f, 0f), new Vector2(12f, 3f), crosshair);
+            CreateCrosshairPart("Crosshair_Center", root, Vector2.zero, new Vector2(8f, 8f), crosshair);
+            CreateCrosshairPart("Crosshair_Top", root, new Vector2(0f, 15f), new Vector2(3f, 12f), crosshair);
+            CreateCrosshairPart("Crosshair_Bottom", root, new Vector2(0f, -15f), new Vector2(3f, 12f), crosshair);
+            CreateCrosshairPart("Crosshair_Left", root, new Vector2(-15f, 0f), new Vector2(12f, 3f), crosshair);
+            CreateCrosshairPart("Crosshair_Right", root, new Vector2(15f, 0f), new Vector2(12f, 3f), crosshair);
+        }
+
+        private static void CreateCrosshairPart(
+            string objectName,
+            RectTransform root,
+            Vector2 position,
+            Vector2 size,
+            Color color)
+        {
+            GameObject part = CreateImage(
+                objectName, root,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                position, size, color);
+            Image image = part.GetComponent<Image>();
+            image.raycastTarget = false;
         }
 
         private static GameObject CreateImage(
