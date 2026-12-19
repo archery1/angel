@@ -178,7 +178,7 @@ namespace ARStrike.Networking
             rect.offsetMin = Vector2.zero;
             rect.offsetMax = Vector2.zero;
 
-            Text text = item.AddComponent<Text>();
+            Text text = item.GetComponent<Text>();
             text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             text.text = value;
             text.fontSize = fontSize;
