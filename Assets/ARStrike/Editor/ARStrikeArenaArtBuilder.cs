@@ -22,6 +22,9 @@ namespace ARStrike.Editor
 
         public static GameObject CreateNetworkPlayerPrefab(string prefabPath)
         {
+            EnsureFolder(MaterialFolder);
+            MaterialCache.Clear();
+
             GameObject player = new GameObject("ARSTRIKE_NetworkPlayer");
 
             CharacterController controller = player.AddComponent<CharacterController>();
