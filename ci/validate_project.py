@@ -60,6 +60,10 @@ practice_bootstrap = read("Assets/ARStrike/Scripts/Gameplay/ARStrikeGameBootstra
 assert "cameraObject.AddComponent<ARStrikePracticeViewModel>()" in practice_bootstrap
 assert "viewModel.Configure(camera, controller, weapon)" in practice_bootstrap
 assert "CreateWeaponView(" not in practice_bootstrap
+for required in ("CreatePracticeTargetModel", "Target_Helmet", "Target_Armor_Plate",
+                 "Target_Arm_Left", "Target_Leg_Right", "CapsuleCollider",
+                 "CreateTargetPart", "TrainingDummy"):
+    assert required in practice_bootstrap, f"Missing generated tactical practice target: {required}"
 
 movement = read("Assets/ARStrike/Scripts/Player/FirstPersonPlayerController.cs")
 for required in ("CharacterController", "characterController.Move(", "AddTouchLookInput", "SetCrouch", "RequestJump", "SetAimInput", "SetSprintInput", "GameRules.SprintSpeed", "targetFov = aiming ? 52f : sprinting ? 82f"):
