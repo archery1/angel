@@ -27,20 +27,21 @@ These authenticated player routes coexist with the internal service-token endpoi
     GET /internal/queue/{region}/core-breach/status?playerId=...
     POST /internal/queue/{region}/core-breach/leave
     GET /internal/servers/next-match?region=eu&mode=core-breach&workerId=fleet-eu-01
+    Response: { "state": "pending_server", "matchId": "MATCH_ID", "serverLeaseToken": "opaque-match-scoped-token", ... }
     POST /internal/servers/register
     POST /internal/servers/heartbeat
 
 The server registration and heartbeat endpoints accept the JSON bodies below:
 
     POST /internal/servers/register
-    { "matchId": "MATCH_ID", "address": "game.example.net", "port": 7777 }
+    { "matchId": "MATCH_ID", "leaseToken": "opaque-match-scoped-token", "address": "game.example.net", "port": 7777 }
 
     POST /internal/servers/heartbeat
-    { "matchId": "MATCH_ID" }
+    { "matchId": "MATCH_ID", "leaseToken": "opaque-match-scoped-token" }
     POST /internal/tickets/consume
     POST /internal/matches/{matchId}/close
 
-Queue routes and the pending-server allocator require MATCHMAKING_SERVICE_TOKEN. Server registration, heartbeat, ticket consumption and match closure require GAME_SERVER_SERVICE_TOKEN. The pending-server allocator requires a stable workerId. It grants a 45-second per-match lease; repeat the poll with the same workerId to renew while provisioning. A second allocator cannot claim the same room until that lease expires. Use one stable workerId per fleet-manager process or region.
+Queue routes and the pending-server allocator require MATCHMAKING_SERVICE_TOKEN. Server registration, heartbeat, ticket consumption and match closure require GAME_SERVER_SERVICE_TOKEN. The pending-server allocator requires a stable workerId. It grants a 45-second per-match lease and returns an opaque serverLeaseToken scoped to that match assignment. Repeat the poll with the same workerId to renew while provisioning; the token remains stable during the same claim and rotates when a new claim takes over. The MatchRoom stores only a SHA-256 digest of the token. A new assignment fences the old token, closes the old endpoint, and revokes unconsumed join tickets. Old server instances receive HTTP 409 and shut themselves down. Use one stable workerId per fleet-manager process or region.
 
 Supported regions are **eu**, **us**, and **asia**; supported mode is **core-breach**.
 
@@ -62,11 +63,12 @@ Dedicated-server process environment:
 Unity dedicated-server process environment:
 
 - **ARSTRIKE_GAME_SERVER_TOKEN**: must equal the Cloudflare GAME_SERVER_SERVICE_TOKEN.
+- **ARSTRIKE_SERVER_LEASE_TOKEN**: opaque per-match token returned by /internal/servers/next-match; pass it unchanged into the matching server process. Never reuse it for another match.
 - **ARSTRIKE_MATCHMAKING_URL**: optional; defaults to **https://ar-strike-matchmaking.zojajiali4.workers.dev**.
 - **ARSTRIKE_MATCH_ID**: match ID claimed by the fleet allocator; alternatively pass **--ar-match-id=...**.
 - **ARSTRIKE_PUBLIC_ADDRESS** and optional **ARSTRIKE_PUBLIC_PORT**: this server's reachable UDP endpoint.
 
-The server refuses production startup when its match ID, server credential, public address or public port is missing. It registers the endpoint after starting, sends a heartbeat every 10 seconds, and stops its lease when the authoritative match closes.
+The server refuses production startup when its match ID, service credential, per-match lease token, public address or public port is missing. It registers the endpoint after starting, sends a heartbeat every 10 seconds, and shuts down when its lease is fenced or the match closes.
 
 The Unity client receives matchId and joinTicket from the trusted matchmaking backend and passes them to ARStrikeNetworkBootstrap.SetJoinTicket(...). For the current QA command-line path, the client can use **--ar-match-id=... --ar-ticket=...**. Never put either service secret in an Android build.
 
@@ -81,6 +83,6 @@ From this directory:
 1. Run **npx wrangler deploy**.
 2. Set MATCHMAKING_SERVICE_TOKEN and GAME_SERVER_SERVICE_TOKEN with **npx wrangler secret put ...**.
 3. Connect an external dedicated-server fleet manager using the MATCHMAKING_SERVICE_TOKEN. It must poll /internal/servers/next-match with a stable workerId and launch the returned match ID.
-4. Launch each Unity server with ARSTRIKE_GAME_SERVER_TOKEN, ARSTRIKE_MATCH_ID, ARSTRIKE_PUBLIC_ADDRESS, ARSTRIKE_PUBLIC_PORT and ARSTRIKE_REGION.
+4. Launch each Unity server with ARSTRIKE_GAME_SERVER_TOKEN, ARSTRIKE_SERVER_LEASE_TOKEN, ARSTRIKE_MATCH_ID, ARSTRIKE_PUBLIC_ADDRESS, ARSTRIKE_PUBLIC_PORT and ARSTRIKE_REGION. The server lease token must be copied from that match's allocator response.
 
 The repository CI checks source contracts and JavaScript syntax. A live Worker health check and end-to-end Unity test remain separate release gates.
