@@ -29,6 +29,14 @@ These authenticated player routes coexist with the internal service-token endpoi
     GET /internal/servers/next-match?region=eu&mode=core-breach&workerId=fleet-eu-01
     POST /internal/servers/register
     POST /internal/servers/heartbeat
+
+The server registration and heartbeat endpoints accept the JSON bodies below:
+
+    POST /internal/servers/register
+    { "matchId": "MATCH_ID", "address": "game.example.net", "port": 7777 }
+
+    POST /internal/servers/heartbeat
+    { "matchId": "MATCH_ID" }
     POST /internal/tickets/consume
     POST /internal/matches/{matchId}/close
 

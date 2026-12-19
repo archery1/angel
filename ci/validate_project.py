@@ -150,7 +150,7 @@ for required in ("export class QueueCoordinator", "export class MatchRoom",
                  "releaseMatch(matchId)", "registerServer(matchId, address, port)",
                  "heartbeatServer(matchId)", "getServerEndpoint(matchId)",
                  "getNextUnassignedMatch(workerId)", "server_claims", "lease_until",
-                 "/internal/servers/register", "/internal/servers/heartbeat",
+                 "serverRegistrationRoute", "register|heartbeat",
                  "/internal/servers/next-match", "validPublicServerAddress"):
     assert required in worker, f"Missing matchmaking Worker security feature: {required}"
 

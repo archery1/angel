@@ -35,7 +35,7 @@ Android-first tactical team shooter. The original game mode is **Core Breach**, 
 2. Open Assets/ARStrike/Scenes/ARStrike_Multiplayer.unity.
 3. Press Play and use the development-only Network QA panel.
 4. Start **Host (QA)** in one instance and join from a second instance using the host's reachable address. This bypass is limited to Editor/Development builds.
-5. For a production dedicated server, set ARSTRIKE_GAME_SERVER_TOKEN in the server process environment and start with --ar-server --ar-match-id=MATCH_ID --ar-port=7777.
+5. For a production dedicated server, set ARSTRIKE_GAME_SERVER_TOKEN, ARSTRIKE_MATCH_ID, ARSTRIKE_PUBLIC_ADDRESS and ARSTRIKE_REGION in the server process environment, then start with --ar-server --ar-port=7777. Optionally set ARSTRIKE_PUBLIC_PORT when the public UDP port differs from the listen port. The server registers this match endpoint and maintains its heartbeat automatically.
 
 Clients must receive matchId and a short-lived joinTicket from the trusted matchmaking backend and set them with ARStrikeNetworkBootstrap.SetJoinTicket(...) before StartClient(). At the end of a completed match, the mobile HUD shows the result and a **Find Next Match** action. It waits until the dedicated server closes the old room and releases the previous queue entry, then obtains a new single-use ticket and reconnects. QA clients can use --ar-client --ar-address=SERVER_IP --ar-port=7777 --ar-match-id=MATCH_ID --ar-ticket=OPAQUE_TICKET.
 
