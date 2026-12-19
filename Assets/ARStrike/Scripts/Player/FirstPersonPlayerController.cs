@@ -18,17 +18,24 @@ namespace ARStrike.Player
         private float verticalVelocity;
         private bool crouched;
         private bool jumpRequested;
+        private bool aiming;
+        private bool sprinting;
         private float standingHeight;
         private Vector3 standingCenter;
         private float standingCameraHeight = 1.58f;
+        private float standingFieldOfView = 76f;
 
         public Vector2 MoveInput { get { return moveInput; } }
         public bool IsCrouched { get { return crouched; } }
+        public bool IsAiming { get { return aiming; } }
+        public bool IsSprinting { get { return sprinting; } }
 
         public void Configure(Camera camera, WeaponController weaponController)
         {
             playerCamera = camera;
             weapon = weaponController;
+            if (playerCamera != null)
+                standingFieldOfView = playerCamera.fieldOfView;
         }
 
         private void Awake()
@@ -38,7 +45,10 @@ namespace ARStrike.Player
             standingCenter = characterController.center;
 
             if (playerCamera != null)
+            {
                 standingCameraHeight = playerCamera.transform.localPosition.y;
+                standingFieldOfView = playerCamera.fieldOfView;
+            }
         }
 
         public void SetMoveInput(Vector2 value)
@@ -46,7 +56,6 @@ namespace ARStrike.Player
             moveInput = Vector2.ClampMagnitude(value, 1f);
         }
 
-        /// <summary>Touch look uses pixel deltas; pitch is clamped to avoid camera inversion.</summary>
         public void AddTouchLookInput(Vector2 pixelDelta)
         {
             ApplyLook(pixelDelta.x * lookSensitivity, pixelDelta.y * lookSensitivity);
@@ -57,12 +66,29 @@ namespace ARStrike.Player
             jumpRequested = true;
         }
 
+        public void SetAimInput(bool pressed)
+        {
+            aiming = pressed;
+            if (aiming)
+                sprinting = false;
+        }
+
+        public void SetSprintInput(bool pressed)
+        {
+            sprinting = pressed && !crouched;
+            if (sprinting)
+                aiming = false;
+        }
+
         public void SetCrouch(bool value)
         {
             if (crouched == value)
                 return;
 
             crouched = value;
+            if (crouched)
+                sprinting = false;
+
             characterController.height = crouched ? 1.25f : standingHeight;
             characterController.center = crouched
                 ? new Vector3(standingCenter.x, 0.625f, standingCenter.z)
@@ -89,14 +115,26 @@ namespace ARStrike.Player
             if (planarInput.sqrMagnitude > 1f)
                 planarInput.Normalize();
 
-            float speed = crouched ? GameRules.CrouchSpeed : GameRules.WalkSpeed;
+            float speed = crouched
+                ? GameRules.CrouchSpeed
+                : sprinting ? GameRules.SprintSpeed : GameRules.WalkSpeed;
+
             bool moving = moveInput.sqrMagnitude > 0.04f;
-            float spreadMultiplier = crouched ? (moving ? 1.2f : 0.78f) : (moving ? 1.55f : 1f);
+            float spreadMultiplier = aiming
+                ? (moving ? 0.82f : 0.62f)
+                : sprinting ? 1.85f
+                : crouched ? (moving ? 1.2f : 0.78f)
+                : moving ? 1.55f : 1f;
+
             if (!characterController.isGrounded)
                 spreadMultiplier *= 1.5f;
 
             if (weapon != null)
                 weapon.SetMovementSpread(spreadMultiplier);
+
+            float targetFov = aiming ? 52f : sprinting ? 82f : standingFieldOfView;
+            playerCamera.fieldOfView = Mathf.Lerp(
+                playerCamera.fieldOfView, targetFov, Time.deltaTime * 12f);
 
             if (characterController.isGrounded && verticalVelocity < 0f)
                 verticalVelocity = -2f;
@@ -127,6 +165,8 @@ namespace ARStrike.Player
                 RequestJump();
 
             SetCrouch(Input.GetKey(KeyCode.LeftControl));
+            SetAimInput(Input.GetMouseButton(1));
+            SetSprintInput(Input.GetKey(KeyCode.LeftShift));
         }
 #endif
 
