@@ -21,6 +21,7 @@ namespace ARStrike.Networking
     public sealed class ARStrikeNetworkBootstrap : MonoBehaviour
     {
         private const string DefaultMatchmakingUrl = "https://ar-strike-matchmaking.zojajiali4.workers.dev";
+        private const float MatchServerShutdownGraceSeconds = 12f;
 
         [SerializeField] private ushort port = 7777;
         [SerializeField] private string defaultServerAddress = "127.0.0.1";
@@ -340,6 +341,9 @@ namespace ARStrike.Networking
                         statusMessage = "Dedicated-server lease was fenced or the match is closed. Shutting down this server instance.";
                         if (networkManager != null && networkManager.IsListening)
                             networkManager.Shutdown();
+#if !UNITY_EDITOR
+                        Application.Quit();
+#endif
                         break;
                     }
                     else
@@ -408,6 +412,7 @@ namespace ARStrike.Networking
                     serverLeaseRoutine = null;
                 }
                 statusMessage = message;
+                StartCoroutine(ShutdownServerAfterMatchGrace());
             }
             else
             {
@@ -415,6 +420,18 @@ namespace ARStrike.Networking
             }
 
             completed?.Invoke(success, message);
+        }
+
+        private IEnumerator ShutdownServerAfterMatchGrace()
+        {
+            yield return new WaitForSecondsRealtime(MatchServerShutdownGraceSeconds);
+
+            if (networkManager != null && networkManager.IsListening)
+                networkManager.Shutdown();
+
+#if !UNITY_EDITOR
+            Application.Quit();
+#endif
         }
 
         public bool TryGetAuthenticatedPlayerId(ulong clientNetworkId, out string playerId)
