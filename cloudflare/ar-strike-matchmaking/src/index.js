@@ -274,6 +274,10 @@ export class QueueCoordinator extends DurableObject {
         "CREATE TABLE IF NOT EXISTS matches (" +
         "match_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, player_ids_json TEXT NOT NULL, provisioned INTEGER NOT NULL DEFAULT 0, finished_at INTEGER)"
       );
+      ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS server_claims (" +
+        "match_id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, lease_until INTEGER NOT NULL)"
+      );
       try {
         ctx.storage.sql.exec("ALTER TABLE matches ADD COLUMN finished_at INTEGER");
       } catch {
@@ -385,21 +389,43 @@ export class QueueCoordinator extends DurableObject {
   }
 
 
-  async getNextUnassignedMatch() {
+  async getNextUnassignedMatch(workerId) {
+    if (typeof workerId !== "string" || !/^[A-Za-z0-9._:-]{3,80}$/.test(workerId)) {
+      throw new Error("invalid_worker_id");
+    }
+
     const matches = this.ctx.storage.sql.exec(
       "SELECT match_id, player_ids_json, created_at FROM matches " +
-      "WHERE finished_at IS NULL AND provisioned = 1 ORDER BY created_at ASC LIMIT 20"
+      "WHERE finished_at IS NULL AND provisioned = 1 ORDER BY created_at ASC LIMIT 50"
     ).toArray();
 
     for (const match of matches) {
       const endpoint = await this.env.MATCH_ROOMS.getByName(match.match_id)
         .getServerEndpoint(match.match_id);
-      if (!endpoint) {
+      if (endpoint) continue;
+
+      const now = Date.now();
+      const leaseUntil = now + 45000;
+      const claim = this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec(
+        "INSERT INTO server_claims(match_id, worker_id, lease_until) VALUES(?, ?, ?) " +
+        "ON CONFLICT(match_id) DO UPDATE SET worker_id = excluded.worker_id, lease_until = excluded.lease_until " +
+        "WHERE server_claims.lease_until <= ? OR server_claims.worker_id = ? " +
+        "RETURNING match_id, worker_id, lease_until",
+        match.match_id,
+        workerId,
+        leaseUntil,
+        now,
+        workerId
+      ).toArray()[0]);
+
+      if (claim) {
         return {
           state: "pending_server",
           matchId: match.match_id,
           playerCount: JSON.parse(match.player_ids_json).length,
-          createdAt: match.created_at
+          createdAt: match.created_at,
+          claimWorkerId: claim.worker_id,
+          claimExpiresAt: claim.lease_until
         };
       }
     }
@@ -423,6 +449,10 @@ export class QueueCoordinator extends DurableObject {
       );
       this.ctx.storage.sql.exec(
         "DELETE FROM queue_entries WHERE match_id = ?",
+        matchId
+      );
+      this.ctx.storage.sql.exec(
+        "DELETE FROM server_claims WHERE match_id = ?",
         matchId
       );
     });
@@ -824,8 +854,12 @@ export default {
       const route = parseRegionMode(url.searchParams.get("region") || "eu", url.searchParams.get("mode") || "core-breach");
       if (!route) return json({ error: "unsupported_region_or_mode" }, 400);
       const queue = env.MATCH_QUEUES.getByName(route.region + ":" + route.mode);
-      const pending = await queue.getNextUnassignedMatch();
-      return pending ? json(pending, 200) : json({ state: "no_pending_match" }, 204);
+      const workerId = url.searchParams.get("workerId");
+      if (!workerId || !/^[A-Za-z0-9._:-]{3,80}$/.test(workerId)) {
+        return json({ error: "valid_worker_id_required" }, 400);
+      }
+      const pending = await queue.getNextUnassignedMatch(workerId);
+      return pending ? json(pending, 200) : json({ state: "no_pending_match" }, 200);
     }
 
     const serverRegistrationRoute = path.match(/^\/internal\/servers\/(register|heartbeat)$/);

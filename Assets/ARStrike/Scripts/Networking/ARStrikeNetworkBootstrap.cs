@@ -39,6 +39,7 @@ namespace ARStrike.Networking
         private string serverRegion = "eu";
         private string publicServerAddress;
         private ushort publicServerPort;
+        private bool publicServerPortConfigured;
         private bool closeMatchRequestRunning;
         private bool matchRoomClosed;
         private Coroutine serverLeaseRoutine;
@@ -68,9 +69,10 @@ namespace ARStrike.Networking
             if (!string.IsNullOrWhiteSpace(publicPort)
                 && ushort.TryParse(publicPort, out configuredPublicPort)
                 && configuredPublicPort > 0)
+            {
                 publicServerPort = configuredPublicPort;
-            else
-                publicServerPort = port;
+                publicServerPortConfigured = true;
+            }
 
             networkManager.NetworkConfig.NetworkTransport = transport;
             networkManager.NetworkConfig.MaxConnectedClients = GameRules.MaxPlayersPerMatch;
@@ -117,7 +119,13 @@ namespace ARStrike.Networking
             if (!string.IsNullOrWhiteSpace(publicPortArgument)
                 && ushort.TryParse(publicPortArgument, out parsedPublicPort)
                 && parsedPublicPort > 0)
+            {
                 publicServerPort = parsedPublicPort;
+                publicServerPortConfigured = true;
+            }
+
+            if (!publicServerPortConfigured)
+                publicServerPort = port;
 
             if (args.Contains("--ar-server"))
                 StartDedicatedServer();
@@ -135,7 +143,8 @@ namespace ARStrike.Networking
             if (string.IsNullOrWhiteSpace(expectedMatchId)
                 || string.IsNullOrWhiteSpace(gameServerToken)
                 || string.IsNullOrWhiteSpace(publicServerAddress)
-                || publicServerPort == 0)
+                || publicServerPort == 0
+                || (serverRegion != "eu" && serverRegion != "us" && serverRegion != "asia"))
             {
                 statusMessage = "Dedicated server refused to start: match ID, server credential, public address or public UDP port is missing.";
                 Debug.LogError(statusMessage);
