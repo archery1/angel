@@ -35,7 +35,7 @@ The public queue endpoints accept a Unity Authentication ID/access token, verify
 ## Local network test path
 
 - **Host (QA)** is available only in Editor/Development builds and intentionally bypasses tickets for local testing.
-- **Dedicated server**: launch a server process with ARSTRIKE_GAME_SERVER_TOKEN set and --ar-server --ar-match-id=MATCH_ID --ar-port=7777.
+- **Dedicated server**: launch a server process with ARSTRIKE_GAME_SERVER_TOKEN and ARSTRIKE_SERVER_LEASE_TOKEN set, plus --ar-server --ar-match-id=MATCH_ID --ar-port=7777. The lease token is issued by the fleet allocator for this exact match; it is not a global credential.
 - **Client**: obtain matchId and joinTicket from the trusted matchmaker, then call SetJoinTicket(matchId, joinTicket) before StartClient(). QA builds can also pass --ar-client --ar-address=SERVER_IP --ar-port=7777 --ar-match-id=MATCH_ID --ar-ticket=OPAQUE_TICKET.
 
 The direct Unity Transport path uses UDP. DNS/host firewall and router rules must expose the configured UDP port.
@@ -43,8 +43,8 @@ The direct Unity Transport path uses UDP. DNS/host firewall and router rules mus
 ## Remaining production work
 
 1. Link the Unity project in the Unity Dashboard and set the matching UNITY_PROJECT_ID Worker binding. The first client identity currently uses Unity anonymous sign-in; add platform account linking and account-recovery flows before public release.
-2. Provision a real public UDP dedicated-server fleet and a fleet manager. The manager must poll /internal/servers/next-match with a stable workerId, launch a fresh process for each leased match, and set ARSTRIKE_MATCH_ID, ARSTRIKE_GAME_SERVER_TOKEN, ARSTRIKE_PUBLIC_ADDRESS, ARSTRIKE_PUBLIC_PORT and ARSTRIKE_REGION.
-3. Connect the external fleet manager to the pending-match lease API; add actual host-provider provisioning, UDP reachability checks, capacity limits, reconnect tickets and graceful process shutdown.
+2. Provision a real public UDP dedicated-server fleet and a fleet manager. The manager must poll /internal/servers/next-match with a stable workerId, keep the returned serverLeaseToken private and pass it as ARSTRIKE_SERVER_LEASE_TOKEN to the exact match process, along with ARSTRIKE_MATCH_ID, ARSTRIKE_GAME_SERVER_TOKEN, ARSTRIKE_PUBLIC_ADDRESS, ARSTRIKE_PUBLIC_PORT and ARSTRIKE_REGION.
+3. Complete the fleet manager's provider adapter, UDP reachability checks, capacity limits, reconnect tickets and graceful process lifecycle. The Worker now rotates a per-match lease token on takeover, revokes old join tickets and fences the previous server instance.
 4. Add premium weapon and vest entitlement verification from a trusted payment service.
 5. Add lag compensation, client prediction/reconciliation, rate limits, packet-loss/latency tests and security review.
 6. Compile the Unity project in Editor 6000.7.1f1, generate the scene/prefab, and run two- through eight-client sessions on Android devices.
