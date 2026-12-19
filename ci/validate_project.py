@@ -48,11 +48,11 @@ assert "RequestReload()" in weapon_controller and "WaitForSeconds(definition.Rel
 assert weapon_controller.index("ammo.TryConsumeRound()") < weapon_controller.index("FireHitscan();"), "A shot must consume ammunition before applying its hit"
 
 movement = read("Assets/ARStrike/Scripts/Player/FirstPersonPlayerController.cs")
-for required in ("CharacterController", "characterController.Move(", "AddTouchLookInput", "SetCrouch", "RequestJump"):
+for required in ("CharacterController", "characterController.Move(", "AddTouchLookInput", "SetCrouch", "RequestJump", "SetAimInput", "SetSprintInput", "GameRules.SprintSpeed", "targetFov = aiming ? 52f : sprinting ? 82f"):
     assert required in movement, f"Missing player movement feature: {required}"
 
 hud = read("Assets/ARStrike/Scripts/UI/ARStrikeMobileHud.cs")
-for required in ("VirtualJoystick", "VirtualLookPad", "MobileAction.Fire", "MobileAction.Reload", "MobileAction.Crouch", "MobileAction.Jump", "CreateLobbyButton", "Back_To_Lobby_Button", "SceneManager.LoadScene"):
+for required in ("VirtualJoystick", "VirtualLookPad", "MobileAction.Fire", "MobileAction.Reload", "MobileAction.Crouch", "MobileAction.Jump", "MobileAction.Aim", "MobileAction.Sprint", "SetAimInput", "SetSprintInput", "CreateLobbyButton", "Back_To_Lobby_Button", "SceneManager.LoadScene"):
     assert required in hud, f"Missing mobile HUD control: {required}"
 
 builder = read("Assets/ARStrike/Editor/StarterProjectBuilder.cs")
