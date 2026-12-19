@@ -87,6 +87,7 @@ namespace ARStrike.Editor
         {
             try
             {
+                StarterProjectBuilder.GeneratePracticeSceneForBatchBuild();
                 MultiplayerProjectBuilder.GenerateForBatchBuild();
                 AssetDatabase.Refresh();
 
