@@ -2,6 +2,7 @@ using UnityEngine;
 using Unity.Netcode;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using UnityEngine.SceneManagement;
 
 namespace ARStrike.Networking
 {
@@ -20,6 +21,7 @@ namespace ARStrike.Networking
         private Text statusText;
         private Button findButton;
         private Button cancelButton;
+        private Button practiceButton;
         private float refreshAt;
         private string lastStatus;
 
@@ -63,6 +65,8 @@ namespace ARStrike.Networking
                 findButton.interactable = !searching;
             if (cancelButton != null)
                 cancelButton.interactable = searching;
+            if (practiceButton != null)
+                practiceButton.interactable = !searching;
 
             string status = matchmaking != null ? matchmaking.StatusMessage : "Matchmaking is unavailable";
             if (!string.Equals(status, lastStatus, System.StringComparison.Ordinal))
@@ -105,10 +109,12 @@ namespace ARStrike.Networking
             statusText.resizeTextMinSize = 16;
             statusText.resizeTextMaxSize = 24;
 
-            findButton = CreateButton("Lobby_Find_Match", panelRect, new Vector2(0.13f, 0.23f),
-                new Vector2(0.87f, 0.40f), "FIND MATCH", new Color(0.08f, 0.48f, 0.43f), JoinQueue);
-            cancelButton = CreateButton("Lobby_Cancel_Search", panelRect, new Vector2(0.13f, 0.07f),
-                new Vector2(0.87f, 0.20f), "CANCEL SEARCH", new Color(0.20f, 0.24f, 0.29f), CancelQueue);
+            findButton = CreateButton("Lobby_Find_Match", panelRect, new Vector2(0.13f, 0.27f),
+                new Vector2(0.87f, 0.42f), "FIND MATCH", new Color(0.08f, 0.48f, 0.43f), JoinQueue);
+            cancelButton = CreateButton("Lobby_Cancel_Search", panelRect, new Vector2(0.13f, 0.14f),
+                new Vector2(0.87f, 0.26f), "CANCEL SEARCH", new Color(0.20f, 0.24f, 0.29f), CancelQueue);
+            practiceButton = CreateButton("Lobby_Practice_Range", panelRect, new Vector2(0.13f, 0.025f),
+                new Vector2(0.87f, 0.135f), "PRACTICE RANGE  •  OFFLINE", new Color(0.10f, 0.31f, 0.37f), OpenPractice);
             cancelButton.interactable = false;
         }
 
@@ -125,6 +131,14 @@ namespace ARStrike.Networking
                 if (!success && findButton != null)
                     findButton.interactable = true;
             });
+        }
+
+        private void OpenPractice()
+        {
+            if (matchmaking != null && matchmaking.IsSearching)
+                return;
+
+            SceneManager.LoadScene("ARStrike_Prototype");
         }
 
         private void CancelQueue()
