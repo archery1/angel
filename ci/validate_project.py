@@ -79,14 +79,14 @@ for required in ("[Rpc(SendTo.Server)]", "ApplyServerInput", "ServerPerformHitsc
 
 arena_art = read("Assets/ARStrike/Editor/ARStrikeArenaArtBuilder.cs")
 for required in ("CreateNetworkPlayerPrefab", "CreateSoldierModel", "CreateThirdPersonWeapons",
-                 "CreateLocalViewModel", "Character_Visuals", "Core_Site", "Spawn_Red_Attackers_",
-                 "Spawn_Blue_Defenders_", "M_ContainerBlue", "M_ContainerRed", "Helmet_Visor",
-                 "Weapon_Receiver", "CreateArenaLight"):
+                 "Character_Visuals", "Core_Site", "Spawn_Red_Attackers_", "Spawn_Blue_Defenders_",
+                 "M_ContainerBlue", "M_ContainerRed", "Helmet_Visor", "Weapon_Receiver",
+                 "head.AddComponent<SphereCollider>()", "CreateArenaLight"):
     assert required in arena_art, f"Missing generated arena/player-art feature: {required}"
 
 network_player = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkPlayer.cs")
 for required in ("ammoByWeapon", "liveFreeWeaponSwap", "CreateLocalViewModel",
-                 "ApplyWeaponVisual", "NetworkVariable<int> weaponId",
+                 "ApplyWeaponVisual", "NetworkVariable<int> weaponId", "characterVisualRoot.localScale",
                  "characterController.height = 1.82f", "allVisualRenderers[i].enabled = alive && !IsOwner"):
     assert required in network_player, f"Missing multiplayer player/weapon presentation feature: {required}"
 
