@@ -13,7 +13,7 @@ The current network code is a prototype integration layer. It is not a security-
 - **CoreSiteVolume**: server-side objective-site validation.
 - **ARStrikeUnityAuthentication** and **ARStrikeMatchmakingClient**: initialize Unity Services, recover/sign in an anonymous player identity, validate the ID token in Cloudflare, join the regional queue and start the UDP client only after a one-time ticket is returned.
 - **ARStrikeNetworkBootstrap**: direct UDP startup. Production dedicated-server connections now fail closed unless the connection carries a match-scoped ticket that is consumed by the trusted Worker. The local Host bypass exists only in Editor/Development builds.
-- **ARStrikeJoinTicketPayload**: versioned, bounded connection payload DTO. The client obtains a ticket from a trusted matchmaking backend and passes it through SetJoinTicket or the development command-line path.
+- **ARStrikeJoinTicketPayload**: versioned, bounded connection payload DTO. The client obtains a ticket from a trusted matchmaking backend and passes it through SetJoinTicket or the development command-line path. At match end, the mobile HUD presents the final score and a Find Next Match action; the client waits for the server to close the previous room and release its queue entry before obtaining a new ticket and reconnecting.
 - **cloudflare/ar-strike-matchmaking**: dedicated Worker source, Wrangler config, queue coordinator and per-match ticket room.
 
 ## Matchmaking and ticket security

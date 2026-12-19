@@ -384,17 +384,25 @@ export class QueueCoordinator extends DurableObject {
 
   async releaseMatch(matchId) {
     if (!validMatchId(matchId)) throw new Error("invalid_match_id");
+    const existing = this.ctx.storage.sql.exec(
+      "SELECT match_id FROM matches WHERE match_id = ?",
+      matchId
+    ).toArray()[0];
+    if (!existing) return { released: false, reason: "match_not_found", matchId };
+
     const now = Date.now();
-    const result = this.ctx.storage.sql.exec(
-      "UPDATE matches SET finished_at = COALESCE(finished_at, ?) WHERE match_id = ? AND finished_at IS NULL",
-      now,
-      matchId
-    );
-    this.ctx.storage.sql.exec(
-      "DELETE FROM queue_entries WHERE match_id = ?",
-      matchId
-    );
-    return { released: true, rowsChanged: result.rowsWritten || 0, matchId };
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        "UPDATE matches SET finished_at = COALESCE(finished_at, ?) WHERE match_id = ?",
+        now,
+        matchId
+      );
+      this.ctx.storage.sql.exec(
+        "DELETE FROM queue_entries WHERE match_id = ?",
+        matchId
+      );
+    });
+    return { released: true, matchId };
   }
 
   async alarm() {
