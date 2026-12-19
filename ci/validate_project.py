@@ -92,7 +92,7 @@ for required in ("CreateNetworkPlayerPrefab", "CreateSoldierModel", "CreateThird
 visual_upgrade = read("Assets/ARStrike/Editor/ARStrikeVisualUpgradeBuilder.cs")
 for required in ("EnrichSoldier", "EnrichThirdPersonWeapons", "EnrichArena",
                  "Operator_Equipment_Details", "Weapon_Detail_Set", "Industrial_Art_Detail_Set",
-                 "label.text = siteLetter", "Site_A_Industrial_Board_Letter",
+                 "label.text = siteLetter", 'name + "_Letter"',
                  "Knee_Pad_", "Radio_Antenna", "Precision_Optic_Tube",
                  "Upgrade Existing Arena and Player Visuals", "PrefabUtility.LoadPrefabContents",
                  "EditorSceneManager.OpenScene", "material.enableInstancing = true"):
