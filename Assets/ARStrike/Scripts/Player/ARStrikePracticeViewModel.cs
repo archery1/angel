@@ -243,7 +243,10 @@ namespace ARStrike.Gameplay
 
             Collider collider = part.GetComponent<Collider>();
             if (collider != null)
+            {
+                collider.enabled = false;
                 Destroy(collider);
+            }
 
             Renderer renderer = part.GetComponent<Renderer>();
             if (renderer != null)
