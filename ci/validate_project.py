@@ -13,8 +13,8 @@ def read(relative_path: str) -> str:
 
 manifest = json.loads(read("Packages/manifest.json"))
 dependencies = manifest.get("dependencies", {})
-assert dependencies.get("com.unity.netcode.gameobjects") == "3.3.0", "Unexpected Netcode for GameObjects version"
-assert dependencies.get("com.unity.ugui") == "2.7.0", "uGUI 2.7.0 is required for the Unity 6000.7 editor baseline"
+assert dependencies.get("com.unity.netcode.gameobjects") == "3.3.1", "Unity 6000.7 should use NGO 3.3.1"
+assert "com.unity.ugui" not in dependencies, "uGUI is editor-bound as a Unity 6000.7 core package"
 
 version = read("ProjectSettings/ProjectVersion.txt")
 assert "6000.7.1f1" in version, "Unexpected Unity Editor version"

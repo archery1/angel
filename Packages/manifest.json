@@ -1,6 +1,5 @@
 {
   "dependencies": {
-    "com.unity.netcode.gameobjects": "3.3.0",
-    "com.unity.ugui": "2.7.0"
+    "com.unity.netcode.gameobjects": "3.3.1"
   }
 }
