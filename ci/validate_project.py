@@ -348,7 +348,7 @@ for required in ("Practice_Safe_Area", "Screen.safeArea", "safeAreaRoot.anchorMi
     assert required in practice_hud, f"Missing offline HUD safe-area support: {required}"
 
 
-// Crosshair graphics must never intercept mobile look-pad touches.
+# Crosshair graphics must never intercept mobile look-pad touches.
 for hud_path in ("Assets/ARStrike/Scripts/UI/ARStrikeMobileHud.cs",
                  "Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMobileHud.cs"):
     hud_source = read(hud_path)
