@@ -228,15 +228,13 @@ async function verifyUnityIdToken(token, env) {
       return { ok: false };
     }
 
-    if (!claims.project_id) {
-      const projectMember = await verifyUnityProjectMembership(
-        claims.sub,
-        expectedProjectId,
-        token,
-        claims.exp
-      );
-      if (!projectMember) return { ok: false };
-    }
+    const projectMember = await verifyUnityProjectMembership(
+      claims.sub,
+      expectedProjectId,
+      token,
+      claims.exp
+    );
+    if (!projectMember) return { ok: false };
 
     return { ok: true, playerId: claims.sub, expiresAt: claims.exp };
   } catch {
