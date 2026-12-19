@@ -26,10 +26,13 @@ These authenticated player routes coexist with the internal service-token endpoi
     POST /internal/queue/{region}/core-breach/join
     GET /internal/queue/{region}/core-breach/status?playerId=...
     POST /internal/queue/{region}/core-breach/leave
+    GET /internal/servers/next-match?region=eu&mode=core-breach&workerId=fleet-eu-01
+    POST /internal/servers/register
+    POST /internal/servers/heartbeat
     POST /internal/tickets/consume
     POST /internal/matches/{matchId}/close
 
-Queue routes require the MATCHMAKING_SERVICE_TOKEN. The ticket-consumption route requires GAME_SERVER_SERVICE_TOKEN. The close route requires MATCHMAKING_SERVICE_TOKEN.
+Queue routes and the pending-server allocator require MATCHMAKING_SERVICE_TOKEN. Server registration, heartbeat, ticket consumption and match closure require GAME_SERVER_SERVICE_TOKEN. The pending-server allocator requires a stable workerId. It grants a 45-second per-match lease; repeat the poll with the same workerId to renew while provisioning. A second allocator cannot claim the same room until that lease expires.
 
 Supported regions are **eu**, **us**, and **asia**; supported mode is **core-breach**.
 
@@ -42,22 +45,26 @@ Cloudflare Worker secrets (never commit these values):
 - **MATCHMAKING_SERVICE_TOKEN**: used only by the trusted identity/matchmaking backend.
 - **GAME_SERVER_SERVICE_TOKEN**: used only by the Unity dedicated-server process.
 
-Worker variables:
+Dedicated-server process environment:
 
-- **GAME_SERVER_HOST**: public DNS name or IP address of the dedicated game server. Do not include a scheme or path.
-- **GAME_SERVER_PORT**: public UDP port, default **7777**.
+- **ARSTRIKE_PUBLIC_ADDRESS**: the public DNS name or IP for this server's match UDP endpoint. Do not include a scheme or path.
+- **ARSTRIKE_PUBLIC_PORT**: public UDP port; defaults to the server's listening port.
+- **ARSTRIKE_REGION**: **eu**, **us** or **asia**; defaults to **eu**.
 
 Unity dedicated-server process environment:
 
 - **ARSTRIKE_GAME_SERVER_TOKEN**: must equal the Cloudflare GAME_SERVER_SERVICE_TOKEN.
 - **ARSTRIKE_MATCHMAKING_URL**: optional; defaults to **https://ar-strike-matchmaking.zojajiali4.workers.dev**.
-- **ARSTRIKE_MATCH_ID**: match ID assigned by the trusted backend; alternatively pass **--ar-match-id=...**.
+- **ARSTRIKE_MATCH_ID**: match ID claimed by the fleet allocator; alternatively pass **--ar-match-id=...**.
+- **ARSTRIKE_PUBLIC_ADDRESS** and optional **ARSTRIKE_PUBLIC_PORT**: this server's reachable UDP endpoint.
+
+The server refuses production startup when its match ID, server credential, public address or public port is missing. It registers the endpoint after starting, sends a heartbeat every 10 seconds, and stops its lease when the authoritative match closes.
 
 The Unity client receives matchId and joinTicket from the trusted matchmaking backend and passes them to ARStrikeNetworkBootstrap.SetJoinTicket(...). For the current QA command-line path, the client can use **--ar-match-id=... --ar-ticket=...**. Never put either service secret in an Android build.
 
 ## Important release boundary
 
-This Worker coordinates queue and ticket state, but it does not provision a cloud VM/container or open UDP ports. GAME_SERVER_HOST must point to a real, reachable Unity dedicated server. The player client signs in through Unity Authentication, and the Worker validates Unity's signed JWT before accepting queue actions. Until that backend and a game-server host are connected, the Worker can form rooms but reports matched_waiting_for_server; it does not pretend a playable internet match is available.
+This Worker coordinates queue and ticket state, tracks an exclusive short-lived server-allocation lease per pending match and validates each server's registered UDP endpoint. It does not provision a cloud VM or open UDP ports. A separate fleet manager must poll the pending-match endpoint, start one fresh Unity server process with the assigned match ID, and expose its UDP port. The same stable workerId must be used while provisioning and retrying. The player client signs in through Unity Authentication, and the Worker validates Unity's signed JWT before accepting queue actions. Until that backend and a game-server host are connected, the Worker can form rooms but reports matched_waiting_for_server; it does not pretend a playable internet match is available.
 
 ## Deploy with Wrangler
 
@@ -65,6 +72,7 @@ From this directory:
 
 1. Run **npx wrangler deploy**.
 2. Set MATCHMAKING_SERVICE_TOKEN and GAME_SERVER_SERVICE_TOKEN with **npx wrangler secret put ...**.
-3. Set GAME_SERVER_HOST after a dedicated server has been provisioned and its UDP port is reachable.
+3. Connect an external dedicated-server fleet manager using the MATCHMAKING_SERVICE_TOKEN. It must poll /internal/servers/next-match with a stable workerId and launch the returned match ID.
+4. Launch each Unity server with ARSTRIKE_GAME_SERVER_TOKEN, ARSTRIKE_MATCH_ID, ARSTRIKE_PUBLIC_ADDRESS, ARSTRIKE_PUBLIC_PORT and ARSTRIKE_REGION.
 
 The repository CI checks source contracts and JavaScript syntax. A live Worker health check and end-to-end Unity test remain separate release gates.

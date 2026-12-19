@@ -41,7 +41,7 @@ Clients must receive matchId and a short-lived joinTicket from the trusted match
 
 ## Matchmaking Worker
 
-See cloudflare/ar-strike-matchmaking/README.md. Unity Authentication is used for anonymous player sign-in (the SDK restores an existing cached session where possible). The Worker validates the ID/access JWT with Unity's published JWKS and requires the Worker variable UNITY_PROJECT_ID to match the verified token claim. The first release still needs the Unity project linked in the Dashboard and its project ID configured in Cloudflare. Anonymous accounts are not portable unless linked to a recoverable platform identity. Without a public Unity dedicated-server host, queue results intentionally remain matched_waiting_for_server.
+See cloudflare/ar-strike-matchmaking/README.md. Unity Authentication is used for anonymous player sign-in (the SDK restores an existing cached session where possible). The Worker validates the ID/access JWT with Unity's published JWKS and requires the Worker variable UNITY_PROJECT_ID to match the verified token claim. The first release still needs the Unity project linked in the Dashboard and its project ID configured in Cloudflare. Anonymous accounts are not portable unless linked to a recoverable platform identity. The Worker now requires a per-match server endpoint registered with a fresh heartbeat; it no longer assumes one static game-server address. An external fleet manager still has to poll the pending-match lease API and provision a reachable UDP Unity server before queue results can become playable.
 
 ## Competitive rules and architecture
 

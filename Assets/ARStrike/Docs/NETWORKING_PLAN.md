@@ -43,8 +43,8 @@ The direct Unity Transport path uses UDP. DNS/host firewall and router rules mus
 ## Remaining production work
 
 1. Link the Unity project in the Unity Dashboard and set the matching UNITY_PROJECT_ID Worker binding. The first client identity currently uses Unity anonymous sign-in; add platform account linking and account-recovery flows before public release.
-2. Provision a real public UDP dedicated-server fleet. Each server must launch with a match ID, register its match-specific public address/port and maintain a heartbeat. The fleet manager polls the internal pending-match endpoint and provisions a fresh process for each room.
-3. Add server fleet allocation, health/heartbeat, regional capacity, reconnect tickets and graceful room shutdown.
+2. Provision a real public UDP dedicated-server fleet and a fleet manager. The manager must poll /internal/servers/next-match with a stable workerId, launch a fresh process for each leased match, and set ARSTRIKE_MATCH_ID, ARSTRIKE_GAME_SERVER_TOKEN, ARSTRIKE_PUBLIC_ADDRESS, ARSTRIKE_PUBLIC_PORT and ARSTRIKE_REGION.
+3. Connect the external fleet manager to the pending-match lease API; add actual host-provider provisioning, UDP reachability checks, capacity limits, reconnect tickets and graceful process shutdown.
 4. Add premium weapon and vest entitlement verification from a trusted payment service.
 5. Add lag compensation, client prediction/reconciliation, rate limits, packet-loss/latency tests and security review.
 6. Compile the Unity project in Editor 6000.7.1f1, generate the scene/prefab, and run two- through eight-client sessions on Android devices.
