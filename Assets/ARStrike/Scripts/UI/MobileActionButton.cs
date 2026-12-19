@@ -9,6 +9,7 @@ namespace ARStrike.UI
         private ARStrikeMobileHud hud;
         private MobileAction action;
         private bool isPressed;
+        private int activePointerId = int.MinValue;
 
         public void Configure(ARStrikeMobileHud ownerHud, MobileAction buttonAction)
         {
@@ -18,9 +19,10 @@ namespace ARStrike.UI
 
         public void OnPointerDown(PointerEventData eventData)
         {
-            if (isPressed)
+            if (activePointerId != int.MinValue)
                 return;
 
+            activePointerId = eventData.pointerId;
             isPressed = true;
             if (hud != null)
                 hud.HandleAction(action, true);
@@ -28,17 +30,31 @@ namespace ARStrike.UI
 
         public void OnPointerUp(PointerEventData eventData)
         {
-            Release();
+            if (eventData.pointerId == activePointerId)
+                Release();
         }
 
         public void OnPointerExit(PointerEventData eventData)
         {
-            Release();
+            if (eventData.pointerId == activePointerId)
+                Release();
         }
 
         private void OnDisable()
         {
             Release();
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus)
+                Release();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                Release();
         }
 
         private void Release()
@@ -47,6 +63,7 @@ namespace ARStrike.UI
                 return;
 
             isPressed = false;
+            activePointerId = int.MinValue;
             if (hud != null)
                 hud.HandleAction(action, false);
         }
