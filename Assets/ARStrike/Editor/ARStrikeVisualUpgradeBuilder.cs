@@ -158,8 +158,8 @@ namespace ARStrike.Editor
                     "M_OperatorMetal", new Color(0.19f, 0.23f, 0.26f));
             }
 
-            SiteBoard(d, "Site_A_Industrial_Board", new Vector3(-23f, 3.25f, 30f), "M_SiteA");
-            SiteBoard(d, "Site_B_Industrial_Board", new Vector3(23f, 3.25f, 30f), "M_SiteB");
+            SiteBoard(d, "Site_A_Industrial_Board", new Vector3(-23f, 3.25f, 24.5f), "M_SiteA", "A");
+            SiteBoard(d, "Site_B_Industrial_Board", new Vector3(23f, 3.25f, 24.5f), "M_SiteB", "B");
 
             for (int side = -1; side <= 1; side += 2)
             {
@@ -223,12 +223,30 @@ namespace ARStrike.Editor
                 "M_OperatorSignal", new Color(0.78f, 0.69f, 0.42f));
         }
 
-        private static void SiteBoard(Transform d, string name, Vector3 p, string mat)
+        private static void SiteBoard(Transform d, string name, Vector3 p, string mat, string siteLetter)
         {
             Color c = mat == "M_SiteA" ? new Color(0.06f, 0.40f, 0.72f) : new Color(0.78f, 0.20f, 0.12f);
             Part(PrimitiveType.Cube, name + "_Panel", d, p, new Vector3(2.4f, 1.15f, 0.16f), mat, c);
             Part(PrimitiveType.Cube, name + "_Beacon", d, p + new Vector3(0f, 0.72f, 0f),
                 new Vector3(0.18f, 0.14f, 0.20f), "M_OperatorSignal", new Color(0.78f, 0.69f, 0.42f));
+
+            GameObject labelObject = new GameObject(name + "_Letter");
+            labelObject.transform.SetParent(d, false);
+            labelObject.transform.localPosition = p + new Vector3(0f, 0f, -0.095f);
+            labelObject.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+            TextMesh label = labelObject.AddComponent<TextMesh>();
+            label.text = siteLetter;
+            label.anchor = TextAnchor.MiddleCenter;
+            label.alignment = TextAlignment.Center;
+            label.fontSize = 100;
+            label.characterSize = 0.009f;
+            label.fontStyle = FontStyle.Bold;
+            label.color = Color.white;
+
+            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (font != null)
+                label.font = font;
         }
 
         private static Transform Group(string name, Transform parent)
