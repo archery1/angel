@@ -40,6 +40,9 @@ namespace ARStrike.Networking
             new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<int> damageSequence =
             new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        // Only the owning client receives hit confirmation; other players cannot read it.
+        private readonly NetworkVariable<int> hitConfirmSequence =
+            new NetworkVariable<int>(0, NetworkVariableReadPermission.Owner, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<float> aimPitch =
             new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<Vector2> roundSpawnState =
@@ -113,6 +116,7 @@ namespace ARStrike.Networking
         public bool HasArmorVest { get { return vestActive.Value; } }
         public bool IsCoreCarrier { get { return coreCarrier.Value; } }
         public int DamageSequence { get { return damageSequence.Value; } }
+        public int HitConfirmSequence { get { return hitConfirmSequence.Value; } }
         public float AimPitch { get { return aimPitch.Value; } }
         public bool IsReloading { get { return reloading; } }
 
@@ -173,6 +177,7 @@ namespace ARStrike.Networking
             coreCarrier.OnValueChanged += HandleCoreCarrierChanged;
             crouchedState.OnValueChanged += HandleCrouchedChanged;
             roundSpawnState.OnValueChanged += HandleRoundSpawnStateChanged;
+            hitConfirmSequence.OnValueChanged += HandleHitConfirmChanged;
 
             ApplyTeamVisual(team.Value);
             ApplyAliveVisual(isAlive.Value);
@@ -199,6 +204,7 @@ namespace ARStrike.Networking
             coreCarrier.OnValueChanged -= HandleCoreCarrierChanged;
             crouchedState.OnValueChanged -= HandleCrouchedChanged;
             roundSpawnState.OnValueChanged -= HandleRoundSpawnStateChanged;
+            hitConfirmSequence.OnValueChanged -= HandleHitConfirmChanged;
             weaponId.OnValueChanged -= HandleWeaponChanged;
 
             if (reloadCoroutine != null)
@@ -773,6 +779,8 @@ namespace ARStrike.Networking
                 finalDamage = Mathf.RoundToInt(finalDamage * hitbox.DamageMultiplier);
 
             target.ServerApplyHit(finalDamage);
+            // The server confirms only an enemy-player impact, not a local prediction.
+            hitConfirmSequence.Value++;
         }
 
         internal void ServerApplyHit(int damage)
@@ -1177,6 +1185,12 @@ namespace ARStrike.Networking
         private void HandleAmmoChanged(int previous, int current)
         {
             AmmoChanged?.Invoke(magazineRounds.Value, reserveRounds.Value);
+        }
+
+        private void HandleHitConfirmChanged(int previous, int current)
+        {
+            if (IsOwner && current != previous && mobileHud != null)
+                mobileHud.ShowHitConfirm();
         }
 
         private static bool IsFinite(float value)

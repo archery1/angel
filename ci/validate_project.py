@@ -105,7 +105,10 @@ network_player = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkPlayer.
 for required in ("ammoByWeapon", "liveFreeWeaponSwap", "CreateLocalViewModel",
                  "ApplyWeaponVisual", "HandleVestChanged", "HandleCoreCarrierChanged",
                  "NetworkVariable<int> weaponId", "characterVisualRoot.localScale",
-                 "characterController.height = 1.82f", "allVisualRenderers[i].enabled = alive && !IsOwner"):
+                 "characterController.height = 1.82f", "allVisualRenderers[i].enabled = alive && !IsOwner",
+                 "NetworkVariable<int> hitConfirmSequence", "NetworkVariableReadPermission.Owner",
+                 "HitConfirmSequence", "hitConfirmSequence.Value++", "HandleHitConfirmChanged",
+                 "ShowHitConfirm"):
     assert required in network_player, f"Missing multiplayer player/weapon presentation feature: {required}"
 
 network_match = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMatchController.cs")
@@ -151,7 +154,8 @@ for required in ("NetworkMobileAction.Fire", "NetworkMobileAction.Reload",
                  "NetworkMobileAction.Interact", "NetworkMobileAction.SwapFreeWeapon",
                  "VirtualJoystick", "ARStrikeNetworkLookPad", "ObjectiveProgress", "CurrentWeaponName",
                  "CreateMatchOverPanel", "StartNextMatch", "FIND NEXT MATCH", "Screen.safeArea",
-                 "pressedColor", "Network_Safe_Area"):
+                 "pressedColor", "Network_Safe_Area", "Network_Hit_Confirm",
+                 "ShowHitConfirm", "hitConfirmUntil", '"HIT"'):
     assert required in network_hud, f"Missing multiplayer mobile HUD feature: {required}"
 
 site_volume = read("Assets/ARStrike/Scripts/Networking/CoreSiteVolume.cs")

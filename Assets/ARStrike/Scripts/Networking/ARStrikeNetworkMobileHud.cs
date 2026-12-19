@@ -16,6 +16,8 @@ namespace ARStrike.Networking
         private Text ammoText;
         private Text matchText;
         private Text objectiveText;
+        private Text hitConfirmText;
+        private float hitConfirmUntil;
         private GameObject matchOverPanel;
         private Text matchOverResultText;
         private Text nextMatchButtonText;
@@ -85,6 +87,11 @@ namespace ARStrike.Networking
                 new Vector2(0.31f, 0.82f), new Vector2(0.69f, 0.9f), "", 20, TextAnchor.MiddleCenter);
 
             CreateCrosshair(root);
+            hitConfirmText = CreateText("Network_Hit_Confirm", root,
+                new Vector2(0.455f, 0.515f), new Vector2(0.545f, 0.565f),
+                "HIT", 22, TextAnchor.MiddleCenter);
+            hitConfirmText.color = new Color(1f, 0.78f, 0.25f, 0.95f);
+            hitConfirmText.enabled = false;
             CreateMovementStick(root);
 
             CreateAction(root, "FIRE", NetworkMobileAction.Fire,
@@ -109,6 +116,10 @@ namespace ARStrike.Networking
             if (player != null && movementStick != null)
                 player.SetMoveInput(movementStick.Value);
 
+            if (hitConfirmText != null && hitConfirmText.enabled
+                && Time.unscaledTime >= hitConfirmUntil)
+                hitConfirmText.enabled = false;
+
             if (Time.unscaledTime >= refreshAt)
             {
                 refreshAt = Time.unscaledTime + 0.12f;
@@ -117,6 +128,16 @@ namespace ARStrike.Networking
             }
         }
 
+
+        public void ShowHitConfirm()
+        {
+            if (hitConfirmText == null)
+                return;
+
+            hitConfirmText.color = new Color(1f, 0.78f, 0.25f, 0.95f);
+            hitConfirmText.enabled = true;
+            hitConfirmUntil = Time.unscaledTime + 0.24f;
+        }
 
         private void ApplySafeArea()
         {
