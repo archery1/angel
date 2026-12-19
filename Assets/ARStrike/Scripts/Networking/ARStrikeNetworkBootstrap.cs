@@ -379,7 +379,13 @@ namespace ARStrike.Networking
             {
                 using (var request = new UnityWebRequest(endpoint, "POST"))
                 {
-                    request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes("{}"));
+                    var closeRequest = new ARStrikeServerMatchRequest
+                    {
+                        matchId = expectedMatchId,
+                        leaseToken = serverLeaseToken
+                    };
+                    request.uploadHandler = new UploadHandlerRaw(
+                        Encoding.UTF8.GetBytes(JsonUtility.ToJson(closeRequest)));
                     request.downloadHandler = new DownloadHandlerBuffer();
                     request.timeout = 7;
                     request.SetRequestHeader("Content-Type", "application/json");
@@ -529,7 +535,8 @@ namespace ARStrike.Networking
             var body = new ARStrikeTicketConsumeRequest
             {
                 matchId = payload.matchId,
-                ticket = payload.ticket
+                ticket = payload.ticket,
+                leaseToken = serverLeaseToken
             };
             byte[] bodyBytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(body));
             string endpoint = matchmakingBaseUrl.TrimEnd('/') + "/internal/tickets/consume";

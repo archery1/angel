@@ -15,6 +15,7 @@ namespace ARStrike.Networking
     {
         public string matchId;
         public string ticket;
+        public string leaseToken;
     }
 
     [Serializable]

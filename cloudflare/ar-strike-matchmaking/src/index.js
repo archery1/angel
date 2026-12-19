@@ -681,25 +681,41 @@ export class MatchRoom extends DurableObject {
     });
   }
 
-  async consumeTicket(matchId, ticket) {
+  isCurrentServerLeaseHash(matchId, leaseHash) {
+    const assignment = this.ctx.storage.sql.exec(
+      "SELECT token_hash FROM server_assignments WHERE match_id = ?",
+      matchId
+    ).toArray()[0];
+    return Boolean(assignment && constantTimeEqual(assignment.token_hash, leaseHash));
+  }
+
+  async consumeTicket(matchId, ticket, leaseToken) {
     if (!validMatchId(matchId) || typeof ticket !== "string" || ticket.length < 32 || ticket.length > 128) {
       return { approved: false, reason: "invalid_ticket" };
     }
+    if (!validServerLeaseToken(leaseToken)) throw new Error("invalid_server_lease");
+
     const hash = await sha256Hex(ticket);
+    const leaseHash = await sha256Hex(leaseToken);
+    if (!this.isCurrentServerLeaseHash(matchId, leaseHash)) {
+      throw new Error("invalid_server_lease");
+    }
     const now = Date.now();
     const row = this.ctx.storage.sql.exec(
       "UPDATE join_tickets SET consumed_at = ? " +
       "WHERE ticket_hash = ? AND match_id = ? AND expires_at > ? AND consumed_at IS NULL " +
       "AND EXISTS (SELECT 1 FROM match_status WHERE match_status.match_id = ? AND match_status.closed_at IS NULL) " +
+      "AND EXISTS (SELECT 1 FROM server_assignments WHERE server_assignments.match_id = ? AND server_assignments.token_hash = ?) " +
       "RETURNING player_id, expires_at",
-      now,
-      hash,
-      matchId,
-      now,
-      matchId
+      now, hash, matchId, now, matchId, matchId, leaseHash
     ).toArray()[0];
 
-    if (!row) return { approved: false, reason: "expired_or_already_used" };
+    if (!row) {
+      if (!this.isCurrentServerLeaseHash(matchId, leaseHash)) {
+        throw new Error("invalid_server_lease");
+      }
+      return { approved: false, reason: "expired_or_already_used" };
+    }
     return {
       approved: true,
       playerId: row.player_id,
@@ -869,30 +885,44 @@ export class MatchRoom extends DurableObject {
       : null;
   }
 
-  closeMatch(matchId) {
+  async closeMatch(matchId, leaseToken) {
+    if (!validMatchId(matchId) || !validServerLeaseToken(leaseToken)) {
+      throw new Error("invalid_server_lease");
+    }
+    const leaseHash = await sha256Hex(leaseToken);
     const now = Date.now();
-    this.ctx.storage.transactionSync(() => {
-      this.ctx.storage.sql.exec(
-        "INSERT OR IGNORE INTO match_status(match_id, closed_at) VALUES(?, NULL)",
+    const result = this.ctx.storage.transactionSync(() => {
+      const assignment = this.ctx.storage.sql.exec(
+        "SELECT token_hash FROM server_assignments WHERE match_id = ?",
         matchId
-      );
-      this.ctx.storage.sql.exec(
-        "UPDATE match_status SET closed_at = COALESCE(closed_at, ?) WHERE match_id = ?",
-        now,
+      ).toArray()[0];
+      if (!assignment || !constantTimeEqual(assignment.token_hash, leaseHash)) return null;
+
+      const matchState = this.ctx.storage.sql.exec(
+        "SELECT closed_at FROM match_status WHERE match_id = ?",
         matchId
+      ).toArray()[0];
+      if (!matchState) return null;
+      if (matchState.closed_at != null) {
+        return { closed: true, matchId, closedAt: matchState.closed_at, alreadyClosed: true };
+      }
+
+      this.ctx.storage.sql.exec(
+        "UPDATE match_status SET closed_at = ? WHERE match_id = ? AND closed_at IS NULL",
+        now, matchId
       );
       this.ctx.storage.sql.exec(
         "UPDATE join_tickets SET consumed_at = ? WHERE match_id = ? AND consumed_at IS NULL",
-        now,
-        matchId
+        now, matchId
       );
       this.ctx.storage.sql.exec(
         "UPDATE server_endpoints SET closed_at = ? WHERE match_id = ? AND closed_at IS NULL",
-        now,
-        matchId
+        now, matchId
       );
+      return { closed: true, matchId, closedAt: now };
     });
-    return { closed: true, matchId, closedAt: now };
+    if (!result) throw new Error("invalid_server_lease");
+    return result;
   }
 }
 
@@ -1025,13 +1055,18 @@ export default {
       }
       try {
         const body = await readJson(request);
-        if (!validMatchId(body.matchId) || typeof body.ticket !== "string") {
+        if (!validMatchId(body.matchId) || typeof body.ticket !== "string"
+            || !validServerLeaseToken(body.leaseToken)) {
           return json({ error: "invalid_request" }, 400);
         }
-        const result = await env.MATCH_ROOMS.getByName(body.matchId).consumeTicket(body.matchId, body.ticket);
+        const result = await env.MATCH_ROOMS.getByName(body.matchId)
+          .consumeTicket(body.matchId, body.ticket, body.leaseToken);
         if (!result.approved) return json(result, 401);
         return json(result, 200);
       } catch (error) {
+        if (error && error.message === "invalid_server_lease") {
+          return json({ error: "server_lease_rejected" }, 409);
+        }
         const code = error && error.message === "request_too_large" ? 413 : 400;
         return json({ error: "ticket_validation_failed", detail: code === 413 ? "request_too_large" : "invalid_request" }, code);
       }
@@ -1102,9 +1137,22 @@ export default {
       if (!validMatchId(matchId)) return json({ error: "invalid_match_id" }, 400);
       const route = parseRegionMode(url.searchParams.get("region") || "eu", url.searchParams.get("mode") || "core-breach");
       if (!route) return json({ error: "unsupported_region_or_mode" }, 400);
-      const roomResult = await env.MATCH_ROOMS.getByName(matchId).closeMatch(matchId);
-      const queueResult = await env.MATCH_QUEUES.getByName(route.region + ":" + route.mode).releaseMatch(matchId);
-      return json({ closed: true, matchId, room: roomResult, queue: queueResult }, 200);
+      try {
+        const body = await readJson(request);
+        if (body.matchId !== matchId || !validServerLeaseToken(body.leaseToken)) {
+          return json({ error: "invalid_server_lease" }, 409);
+        }
+        const roomResult = await env.MATCH_ROOMS.getByName(matchId)
+          .closeMatch(matchId, body.leaseToken);
+        const queueResult = await env.MATCH_QUEUES.getByName(route.region + ":" + route.mode).releaseMatch(matchId);
+        return json({ closed: true, matchId, room: roomResult, queue: queueResult }, 200);
+      } catch (error) {
+        if (error && error.message === "invalid_server_lease") {
+          return json({ error: "server_lease_rejected" }, 409);
+        }
+        const code = error && error.message === "request_too_large" ? 413 : 400;
+        return json({ error: "match_close_rejected" }, code);
+      }
     }
 
     return json({ error: "not_found" }, 404);

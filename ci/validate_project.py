@@ -93,7 +93,7 @@ for required in ("StartDedicatedServer", "StartDevelopmentHost", "StartClient",
                  "ARSTRIKE_PUBLIC_PORT", "ServerLeaseRoutine", "/internal/servers/register",
                  "/internal/servers/heartbeat", "heartbeat active", "ARSTRIKE_SERVER_LEASE_TOKEN",
                  "serverLeaseToken", "responseCode == 409", "ShutdownServerAfterMatchGrace",
-                 "MatchServerShutdownGraceSeconds", "Application.Quit()"):
+                 "MatchServerShutdownGraceSeconds", "Application.Quit()", "leaseToken = serverLeaseToken"):
     assert required in network_bootstrap, f"Missing authenticated network bootstrap feature: {required}"
 
 auth_script = read("Assets/ARStrike/Scripts/Networking/ARStrikeUnityAuthentication.cs")
@@ -106,7 +106,7 @@ for required in ("JoinQueueAndConnect", "StartNextMatch", "previousMatchReleased
     assert required in matchmaking_client, f"Missing Unity matchmaking client feature: {required}"
 
 ticket_dto = read("Assets/ARStrike/Scripts/Networking/ARStrikeJoinTicket.cs")
-for required in ("ARStrikeJoinTicketPayload", "matchId", "ticket", "ARStrikeTicketConsumeResponse"):
+for required in ("ARStrikeJoinTicketPayload", "matchId", "ticket", "leaseToken", "ARStrikeTicketConsumeResponse"):
     assert required in ticket_dto, f"Missing join-ticket payload field: {required}"
 
 server_registration_dto = read("Assets/ARStrike/Scripts/Networking/ARStrikeServerRegistration.cs")
@@ -155,6 +155,9 @@ for required in ("export class QueueCoordinator", "export class MatchRoom",
                  "lease_token", "server_assignments", "assignServer(matchId, workerId, leaseToken, claimExpiresAt)",
                  "serverLeaseToken: claim.lease_token", "validServerLeaseToken",
                  "getServerEndpointState(matchId)", "staleRegisteredServer",
+                 "isCurrentServerLeaseHash", "async closeMatch(matchId, leaseToken)",
+                 ".consumeTicket(body.matchId, body.ticket, body.leaseToken)",
+                 ".closeMatch(matchId, body.leaseToken)", "server_lease_rejected",
                  "serverRegistrationRoute", "register|heartbeat", "nextMatchRoute",
                  "getNextUnassignedMatch(workerId)", "validPublicServerAddress"):
     assert required in worker, f"Missing matchmaking Worker security feature: {required}"
