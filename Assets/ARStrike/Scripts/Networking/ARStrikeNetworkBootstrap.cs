@@ -51,6 +51,7 @@ namespace ARStrike.Networking
                 matchmakingBaseUrl = DefaultMatchmakingUrl;
 
             gameServerToken = Environment.GetEnvironmentVariable("ARSTRIKE_GAME_SERVER_TOKEN");
+            expectedMatchId = Environment.GetEnvironmentVariable("ARSTRIKE_MATCH_ID");
 
             networkManager.NetworkConfig.NetworkTransport = transport;
             networkManager.NetworkConfig.MaxConnectedClients = GameRules.MaxPlayersPerMatch;
