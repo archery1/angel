@@ -44,6 +44,8 @@ namespace ARStrike.Editor
             CreateThirdPersonWeapons(player.transform);
             ARStrikeVisualUpgradeBuilder.EnrichSoldier(player.transform);
             ARStrikeVisualUpgradeBuilder.EnrichThirdPersonWeapons(player.transform);
+            BuildSoldierAnimationRig(player.transform);
+            player.AddComponent<ARStrikeProceduralSoldierAnimator>();
 
             GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(player, prefabPath);
             Object.DestroyImmediate(player);
@@ -180,6 +182,162 @@ namespace ARStrike.Editor
                 new Vector3(0f, 1.43f, -0.19f), new Vector3(0.11f, 0.16f, 0.10f), "M_SiteA", Color.white);
             teamIdentity.gameObject.SetActive(true);
             torso.name = "Player_Body_Visual";
+        }
+
+        private static void BuildSoldierAnimationRig(Transform playerRoot)
+        {
+            Transform visuals = playerRoot.Find("Character_Visuals");
+            if (visuals == null)
+                return;
+
+            Transform upperBody = CreateRigPivot(visuals, "UpperBody_Pivot", new Vector3(0f, 0.88f, 0f));
+            ReparentNamed(visuals, upperBody,
+                "Player_Body_Visual", "Torso_Armor", "Chest_Rig", "Armor_Vest_Visual",
+                "Vest_Upper_Buckle", "Belt", "Backpack", "Core_Carrier_Beacon");
+
+            Transform head = CreateRigPivot(upperBody, "Head_Pivot", new Vector3(0f, 0.78f, 0.01f));
+            ReparentNamed(visuals, head,
+                "Head_Hitbox", "Helmet_Shell", "Helmet_Visor", "Helmet_Side_Left", "Helmet_Side_Right");
+
+            Transform leftShoulder = CreateRigPivot(upperBody, "Shoulder_Left_Pivot", new Vector3(-0.36f, 0.34f, 0f));
+            Transform rightShoulder = CreateRigPivot(upperBody, "Shoulder_Right_Pivot", new Vector3(0.36f, 0.34f, 0f));
+            ReparentNamed(visuals, leftShoulder, "Arm_Left", "Shoulder_Left");
+            ReparentNamed(visuals, rightShoulder, "Arm_Right", "Shoulder_Right");
+
+            Transform leftElbow = CreateRigPivot(leftShoulder, "Elbow_Left_Pivot", new Vector3(0f, -0.34f, 0.04f));
+            Transform rightElbow = CreateRigPivot(rightShoulder, "Elbow_Right_Pivot", new Vector3(0f, -0.34f, 0.04f));
+            CreatePart(PrimitiveType.Capsule, "Forearm_Left", leftElbow,
+                new Vector3(0f, -0.11f, 0.035f), new Vector3(0.12f, 0.19f, 0.13f), "M_ArmorDark", Color.black);
+            CreatePart(PrimitiveType.Capsule, "Forearm_Right", rightElbow,
+                new Vector3(0f, -0.11f, 0.055f), new Vector3(0.12f, 0.19f, 0.13f), "M_ArmorDark", Color.black);
+
+            Transform leftHand = CreateRigPivot(leftElbow, "Hand_Left_Pivot", new Vector3(0f, -0.17f, 0.10f));
+            Transform rightHand = CreateRigPivot(rightElbow, "Hand_Right_Pivot", new Vector3(0f, -0.17f, 0.12f));
+            ReparentNamed(visuals, leftHand, "Glove_Left");
+            ReparentNamed(visuals, rightHand, "Glove_Right");
+
+            Transform leftHip = CreateRigPivot(visuals, "Hip_Left_Pivot", new Vector3(-0.16f, 0.60f, 0f));
+            Transform rightHip = CreateRigPivot(visuals, "Hip_Right_Pivot", new Vector3(0.16f, 0.60f, 0f));
+            ReparentNamed(visuals, leftHip, "Leg_Left");
+            ReparentNamed(visuals, rightHip, "Leg_Right");
+
+            Transform leftLeg = visuals.Find("Hip_Left_Pivot/Leg_Left");
+            Transform rightLeg = visuals.Find("Hip_Right_Pivot/Leg_Right");
+            if (leftLeg != null)
+            {
+                leftLeg.localPosition = new Vector3(0f, -0.16f, 0f);
+                leftLeg.localScale = new Vector3(0.19f, 0.22f, 0.20f);
+            }
+            if (rightLeg != null)
+            {
+                rightLeg.localPosition = new Vector3(0f, -0.16f, 0f);
+                rightLeg.localScale = new Vector3(0.19f, 0.22f, 0.20f);
+            }
+
+            Transform leftKnee = CreateRigPivot(leftHip, "Knee_Left_Pivot", new Vector3(0f, -0.34f, 0f));
+            Transform rightKnee = CreateRigPivot(rightHip, "Knee_Right_Pivot", new Vector3(0f, -0.34f, 0f));
+            CreatePart(PrimitiveType.Capsule, "Calf_Left", leftKnee,
+                new Vector3(0f, -0.12f, 0f), new Vector3(0.17f, 0.20f, 0.18f), "M_ArmorDark", Color.black);
+            CreatePart(PrimitiveType.Capsule, "Calf_Right", rightKnee,
+                new Vector3(0f, -0.12f, 0f), new Vector3(0.17f, 0.20f, 0.18f), "M_ArmorDark", Color.black);
+
+            Transform leftFoot = CreateRigPivot(leftKnee, "Foot_Left_Pivot", new Vector3(0f, -0.155f, 0.07f));
+            Transform rightFoot = CreateRigPivot(rightKnee, "Foot_Right_Pivot", new Vector3(0f, -0.155f, 0.07f));
+            ReparentNamed(visuals, leftFoot, "Boot_Left");
+            ReparentNamed(visuals, rightFoot, "Boot_Right");
+            if (leftFoot.Find("Boot_Left") != null) leftFoot.Find("Boot_Left").localPosition = Vector3.zero;
+            if (rightFoot.Find("Boot_Right") != null) rightFoot.Find("Boot_Right").localPosition = Vector3.zero;
+
+            Transform kneePadLeft = FindRigPart(visuals, "Knee_Pad_-1");
+            Transform kneePadRight = FindRigPart(visuals, "Knee_Pad_1");
+            if (kneePadLeft != null) kneePadLeft.SetParent(leftKnee, true);
+            if (kneePadRight != null) kneePadRight.SetParent(rightKnee, true);
+
+            Transform soleLeft = FindRigPart(visuals, "Boot_Sole_-1");
+            Transform soleRight = FindRigPart(visuals, "Boot_Sole_1");
+            if (soleLeft != null) soleLeft.SetParent(leftFoot, true);
+            if (soleRight != null) soleRight.SetParent(rightFoot, true);
+
+            Transform elbowLeft = FindRigPart(visuals, "Elbow_Guard_-1");
+            Transform elbowRight = FindRigPart(visuals, "Elbow_Guard_1");
+            if (elbowLeft != null) elbowLeft.SetParent(leftElbow, true);
+            if (elbowRight != null) elbowRight.SetParent(rightElbow, true);
+
+            Transform gloveLeft = FindRigPart(visuals, "Glove_Knuckle_-1");
+            Transform gloveRight = FindRigPart(visuals, "Glove_Knuckle_1");
+            if (gloveLeft != null) gloveLeft.SetParent(leftHand, true);
+            if (gloveRight != null) gloveRight.SetParent(rightHand, true);
+
+            Transform headsetsLeft = FindRigPart(visuals, "Headset_Earcup_-1");
+            Transform headsetsRight = FindRigPart(visuals, "Headset_Earcup_1");
+            if (headsetsLeft != null) headsetsLeft.SetParent(head, true);
+            if (headsetsRight != null) headsetsRight.SetParent(head, true);
+
+            Transform detailSet = visuals.Find("Operator_Equipment_Details");
+            if (detailSet != null)
+            {
+                for (int i = detailSet.childCount - 1; i >= 0; i--)
+                {
+                    Transform detail = detailSet.GetChild(i);
+                    if (detail == kneePadLeft || detail == kneePadRight
+                        || detail == soleLeft || detail == soleRight
+                        || detail == elbowLeft || detail == elbowRight
+                        || detail == gloveLeft || detail == gloveRight
+                        || detail == headsetsLeft || detail == headsetsRight)
+                        continue;
+
+                    Transform target = detail;
+                    if (detail.name.StartsWith("Helmet_") || detail.name.StartsWith("Lower_Face"))
+                        target = head;
+                    else
+                        target = upperBody;
+
+                    detail.SetParent(target, true);
+                }
+            }
+
+            Transform weapons = visuals.Find("ThirdPerson_Weapons");
+            if (weapons == null)
+                weapons = playerRoot.Find("ThirdPerson_Weapons");
+            if (weapons != null)
+            {
+                weapons.SetParent(upperBody, true);
+                weapons.localRotation = Quaternion.Euler(7f, -7f, 0f);
+            }
+        }
+
+        private static Transform CreateRigPivot(Transform parent, string name, Vector3 localPosition)
+        {
+            Transform pivot = new GameObject(name).transform;
+            pivot.SetParent(parent, false);
+            pivot.localPosition = localPosition;
+            pivot.localRotation = Quaternion.identity;
+            return pivot;
+        }
+
+        private static void ReparentNamed(Transform searchRoot, Transform parent, params string[] names)
+        {
+            for (int i = 0; i < names.Length; i++)
+            {
+                Transform part = FindRigPart(searchRoot, names[i]);
+                if (part != null)
+                    part.SetParent(parent, true);
+            }
+        }
+
+        private static Transform FindRigPart(Transform root, string name)
+        {
+            if (root == null)
+                return null;
+            if (root.name == name)
+                return root;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform found = FindRigPart(root.GetChild(i), name);
+                if (found != null)
+                    return found;
+            }
+            return null;
         }
 
         private static void CreateThirdPersonWeapons(Transform root)
