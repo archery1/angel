@@ -37,7 +37,11 @@ namespace ARStrike.Networking
         private bool callbacksRegistered;
         private bool developmentHostRequested;
         private string serverRegion = "eu";
+        private string publicServerAddress;
+        private ushort publicServerPort;
         private bool closeMatchRequestRunning;
+        private bool matchRoomClosed;
+        private Coroutine serverLeaseRoutine;
 
         private void Awake()
         {
@@ -57,6 +61,16 @@ namespace ARStrike.Networking
             string configuredRegion = Environment.GetEnvironmentVariable("ARSTRIKE_REGION");
             if (!string.IsNullOrWhiteSpace(configuredRegion))
                 serverRegion = configuredRegion.Trim().ToLowerInvariant();
+
+            publicServerAddress = Environment.GetEnvironmentVariable("ARSTRIKE_PUBLIC_ADDRESS");
+            string publicPort = Environment.GetEnvironmentVariable("ARSTRIKE_PUBLIC_PORT");
+            ushort configuredPublicPort;
+            if (!string.IsNullOrWhiteSpace(publicPort)
+                && ushort.TryParse(publicPort, out configuredPublicPort)
+                && configuredPublicPort > 0)
+                publicServerPort = configuredPublicPort;
+            else
+                publicServerPort = port;
 
             networkManager.NetworkConfig.NetworkTransport = transport;
             networkManager.NetworkConfig.MaxConnectedClients = GameRules.MaxPlayersPerMatch;
@@ -94,6 +108,17 @@ namespace ARStrike.Networking
             if (!string.IsNullOrWhiteSpace(urlArgument))
                 matchmakingBaseUrl = urlArgument.Trim();
 
+            string publicAddressArgument = FindArgumentValue(args, "--ar-public-address=");
+            if (!string.IsNullOrWhiteSpace(publicAddressArgument))
+                publicServerAddress = publicAddressArgument.Trim();
+
+            string publicPortArgument = FindArgumentValue(args, "--ar-public-port=");
+            ushort parsedPublicPort;
+            if (!string.IsNullOrWhiteSpace(publicPortArgument)
+                && ushort.TryParse(publicPortArgument, out parsedPublicPort)
+                && parsedPublicPort > 0)
+                publicServerPort = parsedPublicPort;
+
             if (args.Contains("--ar-server"))
                 StartDedicatedServer();
             else if (args.Contains("--ar-host"))
@@ -107,19 +132,29 @@ namespace ARStrike.Networking
             if (networkManager == null || networkManager.IsListening)
                 return false;
 
-            if (string.IsNullOrWhiteSpace(expectedMatchId) || string.IsNullOrWhiteSpace(gameServerToken))
+            if (string.IsNullOrWhiteSpace(expectedMatchId)
+                || string.IsNullOrWhiteSpace(gameServerToken)
+                || string.IsNullOrWhiteSpace(publicServerAddress)
+                || publicServerPort == 0)
             {
-                statusMessage = "Dedicated server refused to start: match ID or server credential is missing.";
+                statusMessage = "Dedicated server refused to start: match ID, server credential, public address or public UDP port is missing.";
                 Debug.LogError(statusMessage);
                 return false;
             }
 
             developmentHostRequested = false;
+            matchRoomClosed = false;
             transport.SetConnectionData("0.0.0.0", port, "0.0.0.0");
             bool started = networkManager.StartServer();
-            statusMessage = started
-                ? "Authenticated dedicated server listening on UDP " + port
-                : "Dedicated server failed to start";
+            if (started)
+            {
+                statusMessage = "Dedicated server listening on UDP " + port + "; registering match endpoint.";
+                serverLeaseRoutine = StartCoroutine(ServerLeaseRoutine());
+            }
+            else
+            {
+                statusMessage = "Dedicated server failed to start";
+            }
             return started;
         }
 
@@ -239,6 +274,65 @@ namespace ARStrike.Networking
             StartCoroutine(CloseMatchRoomRoutine(completed));
         }
 
+
+        private IEnumerator ServerLeaseRoutine()
+        {
+            bool registered = false;
+            float retryDelay = 2f;
+
+            while (IsAuthenticatedDedicatedServer && !matchRoomClosed)
+            {
+                string route = registered
+                    ? "/internal/servers/heartbeat"
+                    : "/internal/servers/register";
+
+                string jsonBody = registered
+                    ? JsonUtility.ToJson(new ARStrikeServerMatchRequest { matchId = expectedMatchId })
+                    : JsonUtility.ToJson(new ARStrikeServerRegistrationRequest
+                    {
+                        matchId = expectedMatchId,
+                        address = publicServerAddress,
+                        port = publicServerPort
+                    });
+
+                using (var request = new UnityWebRequest(matchmakingBaseUrl.TrimEnd('/') + route, "POST"))
+                {
+                    request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(jsonBody));
+                    request.downloadHandler = new DownloadHandlerBuffer();
+                    request.timeout = 7;
+                    request.SetRequestHeader("Content-Type", "application/json");
+                    request.SetRequestHeader("Authorization", "Bearer " + gameServerToken);
+
+                    yield return request.SendWebRequest();
+
+                    bool success = request.result == UnityWebRequest.Result.Success
+                        && request.responseCode >= 200
+                        && request.responseCode < 300;
+
+                    if (success)
+                    {
+                        registered = true;
+                        retryDelay = 2f;
+                        statusMessage = "Match server registered; UDP endpoint heartbeat active.";
+                    }
+                    else
+                    {
+                        registered = false;
+                        statusMessage = "Match server registration/heartbeat pending (HTTP "
+                            + request.responseCode + ").";
+                        retryDelay = Mathf.Min(15f, retryDelay * 1.7f);
+                    }
+                }
+
+                if (!matchRoomClosed)
+                {
+                    yield return new WaitForSecondsRealtime(registered ? 10f : retryDelay);
+                }
+            }
+
+            serverLeaseRoutine = null;
+        }
+
         private IEnumerator CloseMatchRoomRoutine(Action<bool, string> completed)
         {
             closeMatchRequestRunning = true;
@@ -279,9 +373,19 @@ namespace ARStrike.Networking
 
             closeMatchRequestRunning = false;
             if (success)
+            {
+                matchRoomClosed = true;
+                if (serverLeaseRoutine != null)
+                {
+                    StopCoroutine(serverLeaseRoutine);
+                    serverLeaseRoutine = null;
+                }
                 statusMessage = message;
+            }
             else
+            {
                 Debug.LogError("AR STRIKE: " + message);
+            }
 
             completed?.Invoke(success, message);
         }
