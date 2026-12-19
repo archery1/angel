@@ -49,6 +49,14 @@ namespace ARStrike.UI
                 knob.anchoredPosition = Vector2.zero;
         }
 
+        private void OnDisable()
+        {
+            activePointerId = int.MinValue;
+            Value = Vector2.zero;
+            if (knob != null)
+                knob.anchoredPosition = Vector2.zero;
+        }
+
         private void UpdateValue(PointerEventData eventData)
         {
             if (rectTransform == null)

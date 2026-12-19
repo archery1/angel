@@ -33,7 +33,7 @@ namespace ARStrike.Editor
             EnsureFolder(SceneFolder);
             EnsureFolder(PrefabFolder);
 
-            GameObject playerPrefab = CreateNetworkPlayerPrefab();
+            GameObject playerPrefab = ARStrikeArenaArtBuilder.CreateNetworkPlayerPrefab(PlayerPrefabPath);
             if (playerPrefab == null)
             {
                 Debug.LogError("AR STRIKE: Network player prefab could not be generated.");
@@ -41,7 +41,7 @@ namespace ARStrike.Editor
             }
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            CreateArena(scene);
+            ARStrikeArenaArtBuilder.CreateArena(scene);
             CreateNetworkManager(playerPrefab);
 
             EditorSceneManager.SaveScene(scene, MultiplayerScenePath);
@@ -191,6 +191,7 @@ namespace ARStrike.Editor
 
             managerObject.AddComponent<ARStrikeNetworkBootstrap>();
             managerObject.AddComponent<ARStrikeMatchmakingClient>();
+            managerObject.AddComponent<ARStrikeNetworkLobbyHud>();
 
             // The match controller is a separate in-scene NetworkObject, spawned by NGO
             // when the server session starts.

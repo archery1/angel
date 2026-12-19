@@ -77,11 +77,26 @@ for required in ("[Rpc(SendTo.Server)]", "ApplyServerInput", "ServerPerformHitsc
                  "roundSpawnState.OnValueChanged", "characterController.enabled = IsServer && alive"):
     assert required in network_player, f"Missing server-authoritative player feature: {required}"
 
+arena_art = read("Assets/ARStrike/Editor/ARStrikeArenaArtBuilder.cs")
+for required in ("CreateNetworkPlayerPrefab", "CreateSoldierModel", "CreateThirdPersonWeapons",
+                 "CreateLocalViewModel", "Character_Visuals", "Core_Site", "Spawn_Red_Attackers_",
+                 "Spawn_Blue_Defenders_", "M_ContainerBlue", "M_ContainerRed", "Helmet_Visor",
+                 "Weapon_Receiver", "CreateArenaLight"):
+    assert required in arena_art, f"Missing generated arena/player-art feature: {required}"
+
+network_player = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkPlayer.cs")
+for required in ("ammoByWeapon", "liveFreeWeaponSwap", "CreateLocalViewModel",
+                 "ApplyWeaponVisual", "NetworkVariable<int> weaponId",
+                 "characterController.height = 1.82f", "allVisualRenderers[i].enabled = alive && !IsOwner"):
+    assert required in network_player, f"Missing multiplayer player/weapon presentation feature: {required}"
+
 network_match = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMatchController.cs")
 for required in ("DiscoverSpawnedPlayers", "CanApproveConnection", "TryInteractServer",
                  "EvaluatePlantConditions", "EvaluateDisarmConditions", "TransferCoreCarrier",
                  "ServerAssignTeam", "SyncNetworkState", "ObjectiveProgress", "ConnectedPlayerCount",
-                 "matchRoomCloseRequested", "bootstrap.CloseMatchRoom()"):
+                 "matchRoomCloseRequested", "bootstrap.CloseMatchRoom()",
+                 "FindSpawnForTeam(assignedTeam, spawnIndex)", "DefaultSpawnForTeam(assignedTeam, spawnIndex)",
+                 "DefaultSpawnRotation(assignedTeam)", "blueSpawnIndex", "redSpawnIndex"):
     assert required in network_match, f"Missing network match feature: {required}"
 
 network_bootstrap = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkBootstrap.cs")
@@ -101,7 +116,7 @@ for required in ("SignInAnonymouslyAsync", "AuthenticationService.Instance.Acces
     assert required in auth_script, f"Missing Unity Authentication feature: {required}"
 
 matchmaking_client = read("Assets/ARStrike/Scripts/Networking/ARStrikeMatchmakingClient.cs")
-for required in ("JoinQueueAndConnect", "StartNextMatch", "previousMatchReleased",
+for required in ("JoinQueueAndConnect", "StartNextMatch", "IsSearching", "previousMatchReleased",
                  "DisconnectForRematch", "/v1/queue/", "SetJoinTicket", "SetClientEndpoint", "StartClient"):
     assert required in matchmaking_client, f"Missing Unity matchmaking client feature: {required}"
 
@@ -117,13 +132,22 @@ network_hud = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMobileHud.
 for required in ("NetworkMobileAction.Fire", "NetworkMobileAction.Reload",
                  "NetworkMobileAction.Interact", "NetworkMobileAction.SwapFreeWeapon",
                  "VirtualJoystick", "ARStrikeNetworkLookPad", "ObjectiveProgress", "CurrentWeaponName",
-                 "CreateMatchOverPanel", "StartNextMatch", "FIND NEXT MATCH"):
+                 "CreateMatchOverPanel", "StartNextMatch", "FIND NEXT MATCH", "Screen.safeArea",
+                 "pressedColor", "Network_Safe_Area"):
     assert required in network_hud, f"Missing multiplayer mobile HUD feature: {required}"
 
 site_volume = read("Assets/ARStrike/Scripts/Networking/CoreSiteVolume.cs")
 assert "FindContaining" in site_volume and "bounds.ClosestPoint" in site_volume
 
+lobby_hud = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkLobbyHud.cs")
+for required in ("JoinQueueAndConnect", "LeaveQueue", "FIND MATCH", "CANCEL SEARCH",
+                 "ARSTRIKE_Lobby_Canvas", "IsListening"):
+    assert required in lobby_hud, f"Missing player-facing matchmaking lobby feature: {required}"
+
 multiplayer_builder = read("Assets/ARStrike/Editor/MultiplayerProjectBuilder.cs")
+assert "ARStrikeArenaArtBuilder.CreateNetworkPlayerPrefab(PlayerPrefabPath)" in multiplayer_builder
+assert "ARStrikeArenaArtBuilder.CreateArena(scene)" in multiplayer_builder
+assert "AddComponent<ARStrikeNetworkLobbyHud>()" in multiplayer_builder
 assert "AR STRIKE/Generate Multiplayer Arena Scene" in multiplayer_builder
 assert "ARStrike_NetworkPlayer.prefab" in multiplayer_builder
 assert "ARStrike_NetworkPrefabs.asset" in multiplayer_builder

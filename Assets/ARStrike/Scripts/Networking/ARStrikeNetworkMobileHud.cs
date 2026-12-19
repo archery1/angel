@@ -22,6 +22,8 @@ namespace ARStrike.Networking
         private Button nextMatchButton;
         private bool nextMatchStarting;
         private float refreshAt;
+        private RectTransform safeAreaRoot;
+        private Rect lastSafeArea;
 
         public static ARStrikeNetworkMobileHud Create(ARStrikeNetworkPlayer owner)
         {
@@ -60,7 +62,13 @@ namespace ARStrike.Networking
 
         private void Build()
         {
-            RectTransform root = transform as RectTransform;
+            RectTransform canvasRect = transform as RectTransform;
+            GameObject safeAreaObject = new GameObject("Network_Safe_Area", typeof(RectTransform));
+            safeAreaObject.transform.SetParent(canvasRect, false);
+            safeAreaRoot = safeAreaObject.GetComponent<RectTransform>();
+            ApplySafeArea();
+
+            RectTransform root = safeAreaRoot;
 
             GameObject look = CreateImage("Network_Look_Area", root,
                 new Vector2(0.35f, 0f), new Vector2(1f, 1f),
@@ -89,7 +97,7 @@ namespace ARStrike.Networking
                 new Vector2(0.88f, 0.43f), new Vector2(122f, 88f));
             CreateAction(root, "JUMP", NetworkMobileAction.Jump,
                 new Vector2(0.73f, 0.47f), new Vector2(108f, 82f));
-            CreateAction(root, "SWAP", NetworkMobileAction.SwapFreeWeapon,
+            CreateAction(root, "WEAPON", NetworkMobileAction.SwapFreeWeapon,
                 new Vector2(0.70f, 0.57f), new Vector2(118f, 78f));
 
             CreateMatchOverPanel(root);
@@ -104,8 +112,26 @@ namespace ARStrike.Networking
             if (Time.unscaledTime >= refreshAt)
             {
                 refreshAt = Time.unscaledTime + 0.12f;
+                ApplySafeArea();
                 UpdateHud();
             }
+        }
+
+
+        private void ApplySafeArea()
+        {
+            if (safeAreaRoot == null || Screen.width <= 0 || Screen.height <= 0)
+                return;
+
+            Rect safe = Screen.safeArea;
+            if (safe == lastSafeArea)
+                return;
+
+            lastSafeArea = safe;
+            safeAreaRoot.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
+            safeAreaRoot.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
+            safeAreaRoot.offsetMin = Vector2.zero;
+            safeAreaRoot.offsetMax = Vector2.zero;
         }
 
         private void UpdateHud()
@@ -475,11 +501,22 @@ namespace ARStrike.Networking
         private ARStrikeNetworkMobileHud hud;
         private NetworkMobileAction action;
         private bool pressed;
+        private Image background;
+        private Color normalColor;
+        private Color pressedColor;
 
         public void Configure(ARStrikeNetworkMobileHud ownerHud, NetworkMobileAction buttonAction)
         {
             hud = ownerHud;
             action = buttonAction;
+            background = GetComponent<Image>();
+            if (background != null)
+            {
+                normalColor = background.color;
+                pressedColor = action == NetworkMobileAction.Fire
+                    ? new Color(0.72f, 0.16f, 0.14f, 0.90f)
+                    : new Color(0.12f, 0.55f, 0.52f, 0.90f);
+            }
         }
 
         public void OnPointerDown(PointerEventData eventData)
@@ -488,6 +525,8 @@ namespace ARStrike.Networking
                 return;
 
             pressed = true;
+            if (background != null)
+                background.color = pressedColor;
             hud?.HandleAction(action, true);
         }
 
@@ -512,6 +551,8 @@ namespace ARStrike.Networking
                 return;
 
             pressed = false;
+            if (background != null)
+                background.color = normalColor;
             hud?.HandleAction(action, false);
         }
     }

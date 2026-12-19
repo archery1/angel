@@ -39,6 +39,7 @@ namespace ARStrike.Networking
         private string statusMessage = "Not searching";
 
         public string StatusMessage => statusMessage;
+        public bool IsSearching => searchRunning;
 
         private void Awake()
         {
