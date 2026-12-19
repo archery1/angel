@@ -100,6 +100,24 @@ for required in ("EnrichSoldier", "EnrichThirdPersonWeapons", "EnrichArena",
 assert "ARStrikeVisualUpgradeBuilder.EnrichSoldier(player.transform)" in arena_art
 assert "ARStrikeVisualUpgradeBuilder.EnrichThirdPersonWeapons(player.transform)" in arena_art
 assert "ARStrikeVisualUpgradeBuilder.EnrichArena(root.transform)" in arena_art
+assert "BuildSoldierAnimationRig(player.transform)" in arena_art
+assert "player.AddComponent<ARStrikeProceduralSoldierAnimator>()" in arena_art
+for pivot in ("UpperBody_Pivot", "Head_Pivot", "Hip_Left_Pivot", "Hip_Right_Pivot",
+              "Knee_Left_Pivot", "Knee_Right_Pivot", "Foot_Left_Pivot", "Foot_Right_Pivot",
+              "Shoulder_Left_Pivot", "Shoulder_Right_Pivot", "ThirdPerson_Weapons"):
+    assert f'"{pivot}"' in arena_art, f"Missing generated soldier rig pivot: {pivot}"
+
+animator = read("Assets/ARStrike/Scripts/Networking/ARStrikeProceduralSoldierAnimator.cs")
+for required in ("SetAimPose", "SetReloading", "TriggerFire", "private void LateUpdate()",
+                 "GameRules.WalkSpeed", "GameRules.SprintSpeed", "leftHip.localRotation",
+                 "rightHip.localRotation", "leftKnee.localRotation", "rightKnee.localRotation",
+                 "leftFoot.localRotation", "rightFoot.localRotation", "weaponRoot.localRotation"):
+    assert required in animator, f"Missing procedural soldier animation feature: {required}"
+
+for required in ("Weapon_Pistol_Slide", "Weapon_SMG_Foregrip", "Weapon_Optic_Riser",
+                 "Weapon_Ejection_Port", "Weapon_Charging_Handle", "Weapon_Trigger_Guard",
+                 "Weapon_Handguard_Slot_", "Weapon_Front_Sight"):
+    assert required in arena_art, f"Missing detailed weapon geometry: {required}"
 
 network_player = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkPlayer.cs")
 for required in ("View_Glove_Knuckle_Right", "View_Foregrip", "View_Charging_Handle",
@@ -116,7 +134,12 @@ for required in ("ammoByWeapon", "liveFreeWeaponSwap", "CreateLocalViewModel",
                  "ShowHitConfirm", "viewModelBasePosition", "TriggerLocalShotFeedback",
                  "UpdateViewModelMotion", "viewModelRecoil", "selected.FireMode == WeaponFireMode.Automatic",
                  "SetAimInput(bool pressed)", "SetSprintInput(bool pressed)", "SetAimServerRpc",
-                 "serverSprintHeld", "serverAiming ? 0.62f : 1f", "LookSensitivityMultiplier"):
+                 "serverSprintHeld", "serverAiming ? 0.62f : 1f", "LookSensitivityMultiplier",
+                 "NetworkVariable<bool> aimingState", "NetworkVariable<bool> reloadingState",
+                 "NetworkVariable<int> fireSequence", "HandleAimingChanged", "HandleReloadingChanged",
+                 "HandleFireSequenceChanged", "aimingState.Value = serverAiming",
+                 "reloadingState.Value = true", "fireSequence.Value++", "FindDescendant",
+                 "viewModelMagazine", "viewModelReloadStartTime"):
     assert required in network_player, f"Missing multiplayer player/weapon presentation feature: {required}"
 
 network_match = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMatchController.cs")
