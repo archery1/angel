@@ -48,6 +48,10 @@ function validMatchId(value) {
   return typeof value === "string" && /^[A-Za-z0-9._:-]{8,80}$/.test(value);
 }
 
+function validServerLeaseToken(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{32,128}$/.test(value);
+}
+
 function tokenFromRandomBytes(bytes) {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
@@ -276,8 +280,13 @@ export class QueueCoordinator extends DurableObject {
       );
       ctx.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS server_claims (" +
-        "match_id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, lease_until INTEGER NOT NULL)"
+        "match_id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, lease_until INTEGER NOT NULL, lease_token TEXT NOT NULL DEFAULT '')"
       );
+      try {
+        ctx.storage.sql.exec("ALTER TABLE server_claims ADD COLUMN lease_token TEXT NOT NULL DEFAULT ''");
+      } catch {
+        // Column already exists on upgraded SQLite-backed Durable Objects.
+      }
       try {
         ctx.storage.sql.exec("ALTER TABLE matches ADD COLUMN finished_at INTEGER");
       } catch {
@@ -406,26 +415,40 @@ export class QueueCoordinator extends DurableObject {
 
       const now = Date.now();
       const leaseUntil = now + 45000;
+      const proposedLeaseToken = tokenFromRandomBytes(crypto.getRandomValues(new Uint8Array(32)));
       const claim = this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec(
-        "INSERT INTO server_claims(match_id, worker_id, lease_until) VALUES(?, ?, ?) " +
-        "ON CONFLICT(match_id) DO UPDATE SET worker_id = excluded.worker_id, lease_until = excluded.lease_until " +
+        "INSERT INTO server_claims(match_id, worker_id, lease_until, lease_token) VALUES(?, ?, ?, ?) " +
+        "ON CONFLICT(match_id) DO UPDATE SET worker_id = excluded.worker_id, lease_until = excluded.lease_until, " +
+        "lease_token = CASE WHEN server_claims.lease_until <= ? OR server_claims.lease_token = '' " +
+        "THEN excluded.lease_token ELSE server_claims.lease_token END " +
         "WHERE server_claims.lease_until <= ? OR server_claims.worker_id = ? " +
-        "RETURNING match_id, worker_id, lease_until",
+        "RETURNING match_id, worker_id, lease_until, lease_token",
         match.match_id,
         workerId,
         leaseUntil,
+        proposedLeaseToken,
+        now,
         now,
         workerId
       ).toArray()[0]);
 
       if (claim) {
+        const assignment = await this.env.MATCH_ROOMS.getByName(match.match_id).assignServer(
+          match.match_id,
+          claim.worker_id,
+          claim.lease_token,
+          claim.lease_until
+        );
+        if (!assignment || !assignment.assigned) continue;
+
         return {
           state: "pending_server",
           matchId: match.match_id,
           playerCount: JSON.parse(match.player_ids_json).length,
           createdAt: match.created_at,
           claimWorkerId: claim.worker_id,
-          claimExpiresAt: claim.lease_until
+          claimExpiresAt: claim.lease_until,
+          serverLeaseToken: claim.lease_token
         };
       }
     }
@@ -546,6 +569,11 @@ export class MatchRoom extends DurableObject {
         "CREATE TABLE IF NOT EXISTS server_endpoints (" +
         "match_id TEXT PRIMARY KEY, address TEXT NOT NULL, port INTEGER NOT NULL, " +
         "registered_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL, closed_at INTEGER)"
+      );
+      ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS server_assignments (" +
+        "match_id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, token_hash TEXT NOT NULL, " +
+        "claim_expires_at INTEGER NOT NULL, assigned_at INTEGER NOT NULL)"
       );
     });
   }
@@ -674,10 +702,77 @@ export class MatchRoom extends DurableObject {
     };
   }
 
-  registerServer(matchId, address, port) {
+  async assignServer(matchId, workerId, leaseToken, claimExpiresAt) {
+    if (!validMatchId(matchId) ||
+        typeof workerId !== "string" || !/^[A-Za-z0-9._:-]{3,80}$/.test(workerId) ||
+        !validServerLeaseToken(leaseToken) || !Number.isFinite(claimExpiresAt)) {
+      throw new Error("invalid_server_assignment");
+    }
+
+    const matchState = this.ctx.storage.sql.exec(
+      "SELECT closed_at FROM match_status WHERE match_id = ?",
+      matchId
+    ).toArray()[0];
+    if (!matchState || matchState.closed_at != null) {
+      return { assigned: false, reason: "match_closed" };
+    }
+
+    const tokenHash = await sha256Hex(leaseToken);
+    const existing = this.ctx.storage.sql.exec(
+      "SELECT worker_id, token_hash, claim_expires_at FROM server_assignments WHERE match_id = ?",
+      matchId
+    ).toArray()[0];
+
+    if (existing && claimExpiresAt < existing.claim_expires_at) {
+      return { assigned: false, reason: "stale_claim" };
+    }
+
+    const tokenChanged = !existing || !constantTimeEqual(existing.token_hash, tokenHash);
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      if (tokenChanged) {
+        this.ctx.storage.sql.exec(
+          "UPDATE server_endpoints SET closed_at = ? WHERE match_id = ? AND closed_at IS NULL",
+          now,
+          matchId
+        );
+        this.ctx.storage.sql.exec(
+          "UPDATE join_tickets SET consumed_at = ? WHERE match_id = ? AND consumed_at IS NULL",
+          now,
+          matchId
+        );
+      }
+
+      this.ctx.storage.sql.exec(
+        "INSERT INTO server_assignments(match_id, worker_id, token_hash, claim_expires_at, assigned_at) " +
+        "VALUES(?, ?, ?, ?, ?) " +
+        "ON CONFLICT(match_id) DO UPDATE SET worker_id = excluded.worker_id, token_hash = excluded.token_hash, " +
+        "claim_expires_at = excluded.claim_expires_at, assigned_at = excluded.assigned_at",
+        matchId,
+        workerId,
+        tokenHash,
+        claimExpiresAt,
+        now
+      );
+    });
+
+    return { assigned: true, matchId, workerId, claimExpiresAt, rotated: tokenChanged };
+  }
+
+  async registerServer(matchId, leaseToken, address, port) {
     if (!validMatchId(matchId) || !validPublicServerAddress(address) ||
         !Number.isInteger(port) || port < 1 || port > 65535) {
       throw new Error("invalid_server_registration");
+    }
+    if (!validServerLeaseToken(leaseToken)) throw new Error("invalid_server_lease");
+
+    const assignment = this.ctx.storage.sql.exec(
+      "SELECT token_hash FROM server_assignments WHERE match_id = ?",
+      matchId
+    ).toArray()[0];
+    const tokenHash = await sha256Hex(leaseToken);
+    if (!assignment || !constantTimeEqual(assignment.token_hash, tokenHash)) {
+      throw new Error("invalid_server_lease");
     }
 
     this.ctx.storage.sql.exec(
@@ -711,8 +806,19 @@ export class MatchRoom extends DurableObject {
     return { registered: true, matchId, address: address.trim(), port, heartbeatAt: now };
   }
 
-  heartbeatServer(matchId) {
+  async heartbeatServer(matchId, leaseToken) {
     if (!validMatchId(matchId)) throw new Error("invalid_match_id");
+    if (!validServerLeaseToken(leaseToken)) return { healthy: false, matchId, reason: "invalid_lease" };
+
+    const assignment = this.ctx.storage.sql.exec(
+      "SELECT token_hash FROM server_assignments WHERE match_id = ?",
+      matchId
+    ).toArray()[0];
+    const tokenHash = await sha256Hex(leaseToken);
+    if (!assignment || !constantTimeEqual(assignment.token_hash, tokenHash)) {
+      return { healthy: false, matchId, reason: "lease_mismatch" };
+    }
+
     const now = Date.now();
     const row = this.ctx.storage.sql.exec(
       "UPDATE server_endpoints SET heartbeat_at = ? " +
@@ -876,12 +982,17 @@ export default {
           if (!validPublicServerAddress(body.address) || !Number.isInteger(port) || port < 1 || port > 65535) {
             return json({ error: "invalid_server_endpoint" }, 400);
           }
-          return json(await room.registerServer(body.matchId, body.address, port), 200);
+          if (!validServerLeaseToken(body.leaseToken)) return json({ error: "server_lease_required" }, 400);
+          return json(await room.registerServer(body.matchId, body.leaseToken, body.address, port), 200);
         }
-        const heartbeat = await room.heartbeatServer(body.matchId);
+        if (!validServerLeaseToken(body.leaseToken)) return json({ error: "server_lease_required" }, 400);
+        const heartbeat = await room.heartbeatServer(body.matchId, body.leaseToken);
         return heartbeat.healthy ? json(heartbeat, 200) : json(heartbeat, 409);
       } catch (error) {
         const message = error && error.message ? error.message : "server_registration_failed";
+        if (message === "invalid_server_lease" || message === "invalid_server_assignment") {
+          return json({ error: "server_lease_rejected" }, 409);
+        }
         const code = message === "invalid_server_registration" ? 400 : 409;
         return json({ error: code === 400 ? message : "server_registration_rejected" }, code);
       }
