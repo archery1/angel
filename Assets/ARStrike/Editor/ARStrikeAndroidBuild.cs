@@ -1,4 +1,5 @@
 #if UNITY_EDITOR
+using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
@@ -8,14 +9,14 @@ using UnityEngine;
 namespace ARStrike.Editor
 {
     /// <summary>
-    /// Reproducible Android configuration and development-build entry point.
-    /// This does not run during import: the developer explicitly starts setup/build
-    /// after Unity has generated the multiplayer scene and installed Android modules.
+    /// Reproducible Android configuration and development-build entry points.
+    /// The batch entry point generates the first-run multiplayer scene before building.
     /// </summary>
     public static class ARStrikeAndroidBuild
     {
         private const string PackageId = "com.arstrike.game";
         private const string MultiplayerScene = "Assets/ARStrike/Scenes/ARStrike_Multiplayer.unity";
+        private const string BatchOutput = "build/Android/AR-STRIKE-Android-Development.apk";
 
         [MenuItem("AR STRIKE/Android/Configure Android Player")]
         public static void ConfigureAndroidPlayer()
@@ -29,25 +30,7 @@ namespace ARStrike.Editor
                 return;
             }
 
-            PlayerSettings.productName = "AR STRIKE";
-            PlayerSettings.companyName = "AR STRIKE Studio";
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, PackageId);
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
-            PlayerSettings.SetApiCompatibilityLevel(
-                BuildTargetGroup.Android,
-                ApiCompatibilityLevel.NET_Standard_2_1);
-            PlayerSettings.stripEngineCode = true;
-            PlayerSettings.MTRendering = true;
-
-            RegisterMultiplayerScene();
-            EditorUserBuildSettings.androidBuildSystem = AndroidBuildSystem.Gradle;
-            EditorUserBuildSettings.development = true;
-            EditorUserBuildSettings.connectProfiler = false;
-
-            AssetDatabase.SaveAssets();
+            ConfigureBuildSettingsWithoutDialog();
             Debug.Log("AR STRIKE: Android player configured for landscape, ARM64 and IL2CPP. No APK has been built yet.");
             EditorUtility.DisplayDialog(
                 "Android configuration saved",
@@ -94,25 +77,55 @@ namespace ARStrike.Editor
             };
 
             BuildReport report = BuildPipeline.BuildPlayer(options);
-            if (report.summary.result == BuildResult.Succeeded)
+            ShowBuildResult(report, output);
+        }
+
+        /// <summary>
+        /// GameCI entry point. Must terminate Unity with a non-zero exit code on failure.
+        /// </summary>
+        public static void BuildDevelopmentApkBatch()
+        {
+            try
             {
-                EditorUtility.DisplayDialog(
-                    "AR STRIKE build succeeded",
-                    "Development APK created. Install it on an Android device and test gameplay before treating the build as release-ready.\n\n" + output,
-                    "OK");
-                Debug.Log("AR STRIKE Android APK: " + output + " (" + report.summary.totalSize + " bytes)");
+                MultiplayerProjectBuilder.GenerateForBatchBuild();
+                AssetDatabase.Refresh();
+
+                if (!File.Exists(MultiplayerScene))
+                    throw new FileNotFoundException("The generated multiplayer scene is missing.", MultiplayerScene);
+
+                if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android))
+                    throw new InvalidOperationException("Android Build Support is not installed in the selected Unity editor image.");
+
+                ConfigureBuildSettingsWithoutDialog();
+                if (!EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android))
+                    throw new InvalidOperationException("Unity could not switch the active build target to Android.");
+
+                Directory.CreateDirectory(Path.GetDirectoryName(BatchOutput));
+                BuildPlayerOptions options = new BuildPlayerOptions
+                {
+                    scenes = GetEnabledScenes(),
+                    locationPathName = BatchOutput,
+                    target = BuildTarget.Android,
+                    options = BuildOptions.Development
+                };
+
+                BuildReport report = BuildPipeline.BuildPlayer(options);
+                if (report.summary.result != BuildResult.Succeeded)
+                {
+                    throw new InvalidOperationException(
+                        "Android build failed: " + report.summary.result +
+                        "; errors=" + report.summary.totalErrors +
+                        "; warnings=" + report.summary.totalWarnings);
+                }
+
+                Debug.Log("AR STRIKE Android development APK created: " + Path.GetFullPath(BatchOutput) +
+                    " (" + report.summary.totalSize + " bytes)");
+                EditorApplication.Exit(0);
             }
-            else
+            catch (Exception exception)
             {
-                Debug.LogError(
-                    "AR STRIKE Android build failed: " + report.summary.result +
-                    " | " + report.summary.totalErrors + " errors, " +
-                    report.summary.totalWarnings + " warnings.");
-                EditorUtility.DisplayDialog(
-                    "AR STRIKE build failed",
-                    "Unity reported " + report.summary.totalErrors +
-                    " errors. Open the Console and inspect the first compiler/build error.",
-                    "OK");
+                Debug.LogException(exception);
+                EditorApplication.Exit(1);
             }
         }
 
@@ -159,6 +172,30 @@ namespace ARStrike.Editor
             }
 
             return scenes.ToArray();
+        }
+
+        private static void ShowBuildResult(BuildReport report, string output)
+        {
+            if (report.summary.result == BuildResult.Succeeded)
+            {
+                EditorUtility.DisplayDialog(
+                    "AR STRIKE build succeeded",
+                    "Development APK created. Install it on an Android device and test gameplay before treating the build as release-ready.\n\n" + output,
+                    "OK");
+                Debug.Log("AR STRIKE Android APK: " + output + " (" + report.summary.totalSize + " bytes)");
+            }
+            else
+            {
+                Debug.LogError(
+                    "AR STRIKE Android build failed: " + report.summary.result +
+                    " | " + report.summary.totalErrors + " errors, " +
+                    report.summary.totalWarnings + " warnings.");
+                EditorUtility.DisplayDialog(
+                    "AR STRIKE build failed",
+                    "Unity reported " + report.summary.totalErrors +
+                    " errors. Open the Console and inspect the first compiler/build error.",
+                    "OK");
+            }
         }
     }
 }

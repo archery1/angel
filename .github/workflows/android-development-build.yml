@@ -1,0 +1,70 @@
+name: AR STRIKE Android development build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/server-auth-matchmaking
+    paths:
+      - "Assets/**"
+      - "Packages/**"
+      - "ProjectSettings/**"
+      - ".github/workflows/android-development-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ar-strike-android-development
+  cancel-in-progress: true
+
+jobs:
+  android-development-apk:
+    name: Build ARM64 Android development APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Verify Unity license secret
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          if [ -z "$UNITY_LICENSE" ]; then
+            echo "::error::Missing UNITY_LICENSE repository secret. Add a valid Unity Personal/Pro license file as Settings > Secrets and variables > Actions > New repository secret."
+            exit 1
+          fi
+
+      - name: Free disk space for Android IL2CPP
+        uses: jlumbroso/free-disk-space@v1.3.1
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-
+
+      - name: Build Android APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          targetPlatform: Android
+          unityVersion: auto
+          buildMethod: ARStrike.Editor.ARStrikeAndroidBuild.BuildDevelopmentApkBatch
+          buildsPath: build
+          buildName: Android
+          allowDirtyBuild: true
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AR-STRIKE-Android-Development-${{ github.run_number }}
+          path: build/Android/AR-STRIKE-Android-Development.apk
+          if-no-files-found: error
+          retention-days: 14

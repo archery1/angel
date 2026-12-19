@@ -50,6 +50,21 @@ namespace ARStrike.Editor
             };
         }
 
+        /// <summary>
+        /// Ensures generated multiplayer assets exist in batch-mode CI without showing editor dialogs.
+        /// Existing scenes and prefabs are preserved.
+        /// </summary>
+        public static void GenerateForBatchBuild()
+        {
+            if (!System.IO.File.Exists(MultiplayerScenePath))
+                GenerateMultiplayerAssetsAdditively();
+            else
+                AddSceneToBuildSettings(MultiplayerScenePath);
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+        }
+
         private static void GenerateMultiplayerAssetsAdditively()
         {
             EnsureFolder(RootFolder);
