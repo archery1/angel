@@ -49,6 +49,12 @@ namespace ARStrike.Networking
             new NetworkVariable<Vector2>(Vector2.zero, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<bool> crouchedState =
             new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<bool> aimingState =
+            new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<bool> reloadingState =
+            new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<int> fireSequence =
+            new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         [Header("Server movement validation")]
         [SerializeField, Min(1f)] private float maxTurnRateDegreesPerSecond = 720f;
@@ -59,6 +65,7 @@ namespace ARStrike.Networking
         private Camera playerCamera;
         private ARStrikeNetworkMobileHud mobileHud;
         private Transform characterVisualRoot;
+        private ARStrikeProceduralSoldierAnimator soldierAnimator;
         private Transform bodyVisual;
         private Transform headVisual;
         private Collider headCollider;
@@ -66,6 +73,11 @@ namespace ARStrike.Networking
         private Renderer[] allVisualRenderers;
         private Transform thirdPersonWeaponRoot;
         private Transform viewModelRoot;
+        private Transform viewModelMagazine;
+        private Vector3 viewModelMagazineBasePosition;
+        private Quaternion viewModelMagazineBaseRotation = Quaternion.identity;
+        private float viewModelReloadStartTime = -1f;
+        private float viewModelReloadDuration;
         private Transform vestVisual;
         private Transform coreCarrierVisual;
         private ARStrikeNetworkPlayer spectateTarget;
@@ -146,14 +158,15 @@ namespace ARStrike.Networking
 
             characterVisualRoot = transform.Find("Character_Visuals");
             Transform visualSearchRoot = characterVisualRoot != null ? characterVisualRoot : transform;
-            bodyVisual = visualSearchRoot.Find("Player_Body_Visual");
-            headVisual = visualSearchRoot.Find("Head_Hitbox");
+            soldierAnimator = GetComponent<ARStrikeProceduralSoldierAnimator>();
+            bodyVisual = FindDescendant(visualSearchRoot, "Player_Body_Visual");
+            headVisual = FindDescendant(visualSearchRoot, "Head_Hitbox");
             headCollider = headVisual != null ? headVisual.GetComponent<Collider>() : null;
             allVisualRenderers = GetComponentsInChildren<Renderer>(true);
 
             Transform teamIdentity = visualSearchRoot.Find("Team_Identity");
-            vestVisual = visualSearchRoot.Find("Armor_Vest_Visual");
-            coreCarrierVisual = visualSearchRoot.Find("Core_Carrier_Beacon");
+            vestVisual = FindDescendant(visualSearchRoot, "Armor_Vest_Visual");
+            coreCarrierVisual = FindDescendant(visualSearchRoot, "Core_Carrier_Beacon");
             Renderer[] identityRenderers = teamIdentity != null
                 ? teamIdentity.GetComponentsInChildren<Renderer>(true)
                 : Array.Empty<Renderer>();
@@ -162,7 +175,7 @@ namespace ARStrike.Networking
             teamRenderers[1] = headVisual != null ? headVisual.GetComponent<Renderer>() : null;
             Array.Copy(identityRenderers, 0, teamRenderers, 2, identityRenderers.Length);
 
-            thirdPersonWeaponRoot = transform.Find("ThirdPerson_Weapons");
+            thirdPersonWeaponRoot = FindDescendant(transform, "ThirdPerson_Weapons");
             weaponId.OnValueChanged += HandleWeaponChanged;
             ApplyWeaponVisual(weaponId.Value);
 
@@ -189,6 +202,15 @@ namespace ARStrike.Networking
             roundSpawnState.OnValueChanged += HandleRoundSpawnStateChanged;
             hitConfirmSequence.OnValueChanged += HandleHitConfirmChanged;
             damageSequence.OnValueChanged += HandleDamageChanged;
+            aimingState.OnValueChanged += HandleAimingChanged;
+            reloadingState.OnValueChanged += HandleReloadingChanged;
+            fireSequence.OnValueChanged += HandleFireSequenceChanged;
+
+            if (soldierAnimator != null)
+            {
+                soldierAnimator.SetAimPose(aimingState.Value);
+                soldierAnimator.SetReloading(reloadingState.Value);
+            }
 
             ApplyTeamVisual(team.Value);
             ApplyAliveVisual(isAlive.Value);
@@ -217,6 +239,9 @@ namespace ARStrike.Networking
             roundSpawnState.OnValueChanged -= HandleRoundSpawnStateChanged;
             hitConfirmSequence.OnValueChanged -= HandleHitConfirmChanged;
             damageSequence.OnValueChanged -= HandleDamageChanged;
+            aimingState.OnValueChanged -= HandleAimingChanged;
+            reloadingState.OnValueChanged -= HandleReloadingChanged;
+            fireSequence.OnValueChanged -= HandleFireSequenceChanged;
             weaponId.OnValueChanged -= HandleWeaponChanged;
 
             if (reloadCoroutine != null)
@@ -408,6 +433,14 @@ namespace ARStrike.Networking
             if (!IsOwner)
                 return;
 
+            WeaponDefinition selected;
+            if (IsAlive && WeaponCatalog.TryGet(CurrentWeapon, out selected)
+                && MagazineRounds < selected.MagazineCapacity && ReserveRounds > 0)
+            {
+                viewModelReloadStartTime = Time.unscaledTime;
+                viewModelReloadDuration = Mathf.Max(0.1f, selected.ReloadSeconds);
+            }
+
             if (IsServer)
                 TryStartServerReload();
             else
@@ -437,6 +470,24 @@ namespace ARStrike.Networking
                 EquipWeaponServerRpc(value);
         }
 
+
+        private void HandleAimingChanged(bool previous, bool current)
+        {
+            if (soldierAnimator != null)
+                soldierAnimator.SetAimPose(current);
+        }
+
+        private void HandleReloadingChanged(bool previous, bool current)
+        {
+            if (soldierAnimator != null)
+                soldierAnimator.SetReloading(current);
+        }
+
+        private void HandleFireSequenceChanged(int previous, int current)
+        {
+            if (soldierAnimator != null)
+                soldierAnimator.TriggerFire();
+        }
 
         private void HandleWeaponChanged(int previous, int current)
         {
@@ -515,9 +566,12 @@ namespace ARStrike.Networking
                 new Vector3(0.075f, 0.19f, 0.09f), metal);
             if (!pistol)
             {
-                CreateViewPart(PrimitiveType.Cube, "View_Magazine", viewModelRoot,
+                GameObject magazineObject = CreateViewPart(PrimitiveType.Cube, "View_Magazine", viewModelRoot,
                     new Vector3(0.075f, gunY - 0.16f, gunZ + 0.07f),
                     new Vector3(0.095f, compact ? 0.19f : 0.25f, 0.12f), body);
+                viewModelMagazine = magazineObject.transform;
+                viewModelMagazineBasePosition = viewModelMagazine.localPosition;
+                viewModelMagazineBaseRotation = viewModelMagazine.localRotation;
                 CreateViewPart(PrimitiveType.Cube, "View_Stock", viewModelRoot,
                     new Vector3(0.075f, gunY, gunZ - receiverLength * 0.5f - 0.08f),
                     new Vector3(0.13f, 0.11f, 0.19f), body);
@@ -530,6 +584,16 @@ namespace ARStrike.Networking
                         new Vector3(0.11f, 0.045f, 0.21f), metal);
             }
 
+
+            if (pistol)
+            {
+                GameObject magazineObject = CreateViewPart(PrimitiveType.Cube, "View_Magazine", viewModelRoot,
+                    new Vector3(0.075f, gunY - 0.14f, gunZ + 0.025f),
+                    new Vector3(0.075f, 0.16f, 0.085f), body);
+                viewModelMagazine = magazineObject.transform;
+                viewModelMagazineBasePosition = viewModelMagazine.localPosition;
+                viewModelMagazineBaseRotation = viewModelMagazine.localRotation;
+            }
 
             // Low-cost first-person detail pass: tactile rails, controls, sights and glove trim.
             CreateViewPart(PrimitiveType.Cube, "View_Right_Cuff", viewModelRoot,
@@ -622,13 +686,46 @@ namespace ARStrike.Networking
             float sway = Mathf.Sin(time * 5.2f) * 0.004f * movement * gaitMultiplier;
             Vector3 aimOffset = localAiming ? new Vector3(-0.22f, 0.12f, -0.10f) : Vector3.zero;
 
-            Vector3 targetPosition = viewModelBasePosition + aimOffset
+            float reloadEnvelope = 0f;
+            float magazineDrop = 0f;
+            if (viewModelReloadStartTime >= 0f)
+            {
+                float progress = (time - viewModelReloadStartTime) / Mathf.Max(0.1f, viewModelReloadDuration);
+                if (progress >= 1f)
+                {
+                    viewModelReloadStartTime = -1f;
+                    if (viewModelMagazine != null)
+                    {
+                        viewModelMagazine.localPosition = viewModelMagazineBasePosition;
+                        viewModelMagazine.localRotation = viewModelMagazineBaseRotation;
+                    }
+                }
+                else
+                {
+                    progress = Mathf.Clamp01(progress);
+                    reloadEnvelope = Mathf.Sin(progress * Mathf.PI);
+                    float dropIn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.10f, 0.30f, progress));
+                    float dropOut = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.58f, 0.78f, progress));
+                    magazineDrop = dropIn * dropOut;
+                }
+            }
+
+            if (viewModelMagazine != null && viewModelReloadStartTime >= 0f)
+            {
+                viewModelMagazine.localPosition = viewModelMagazineBasePosition
+                    + Vector3.down * (0.15f * magazineDrop);
+                viewModelMagazine.localRotation = viewModelMagazineBaseRotation
+                    * Quaternion.Euler(magazineDrop * 13f, 0f, 0f);
+            }
+
+            Vector3 reloadOffset = new Vector3(0f, -reloadEnvelope * 0.085f, -reloadEnvelope * 0.025f);
+            Vector3 targetPosition = viewModelBasePosition + aimOffset + reloadOffset
                 + new Vector3(sway, -Mathf.Abs(bob), -viewModelRecoil * 0.55f);
             Quaternion targetRotation = viewModelBaseRotation
                 * Quaternion.Euler(
-                    viewModelRecoil * 85f + Mathf.Abs(bob) * 95f,
+                    viewModelRecoil * 85f + Mathf.Abs(bob) * 95f + reloadEnvelope * 17f,
                     -sway * 100f,
-                    -sway * 160f);
+                    -sway * 160f - reloadEnvelope * 14f);
 
             float blend = 1f - Mathf.Exp(-18f * Time.unscaledDeltaTime);
             if (playerCamera != null)
@@ -749,6 +846,7 @@ namespace ARStrike.Networking
             if (!IsServer)
                 return;
             serverAiming = pressed && !serverSprintHeld && IsAlive;
+            aimingState.Value = serverAiming;
         }
 
         [Rpc(SendTo.Server)]
@@ -883,6 +981,7 @@ namespace ARStrike.Networking
 
             pendingSemiAutomaticShot = false;
             nextShotTime = Time.time + 1f / Mathf.Max(0.1f, selected.RoundsPerSecond);
+            fireSequence.Value++;
             ServerPerformHitscan(selected);
         }
 
@@ -968,6 +1067,7 @@ namespace ARStrike.Networking
                 yield break;
 
             reloading = true;
+            reloadingState.Value = true;
             serverFireHeld = false;
             pendingSemiAutomaticShot = false;
             yield return new WaitForSeconds(selected.ReloadSeconds);
@@ -976,6 +1076,7 @@ namespace ARStrike.Networking
                 ammo.TryReload();
 
             reloading = false;
+            reloadingState.Value = false;
             reloadCoroutine = null;
         }
 
@@ -1266,12 +1367,30 @@ namespace ARStrike.Networking
                 characterController.enabled = IsServer && alive;
         }
 
+        private static Transform FindDescendant(Transform parent, string targetName)
+        {
+            if (parent == null)
+                return null;
+            if (parent.name == targetName)
+                return parent;
+
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                Transform found = FindDescendant(parent.GetChild(i), targetName);
+                if (found != null)
+                    return found;
+            }
+
+            return null;
+        }
+
         private void ApplyCrouchVisual(bool crouched)
         {
             if (thirdPersonWeaponRoot != null)
             {
-                thirdPersonWeaponRoot.localPosition = new Vector3(0.42f, crouched ? 0.69f : 0.98f, 0.24f);
-                thirdPersonWeaponRoot.localRotation = Quaternion.Euler(crouched ? 12f : 7f, -7f, 0f);
+                // The weapon is parented to the animated upper-body pivot.
+                thirdPersonWeaponRoot.localPosition = new Vector3(0.42f, 0.10f, 0.24f);
+                thirdPersonWeaponRoot.localRotation = Quaternion.Euler(7f, -7f, 0f);
             }
 
             if (characterVisualRoot != null)
