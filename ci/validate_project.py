@@ -86,7 +86,8 @@ for required in ("CreateNetworkPlayerPrefab", "CreateSoldierModel", "CreateThird
 
 network_player = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkPlayer.cs")
 for required in ("ammoByWeapon", "liveFreeWeaponSwap", "CreateLocalViewModel",
-                 "ApplyWeaponVisual", "NetworkVariable<int> weaponId", "characterVisualRoot.localScale",
+                 "ApplyWeaponVisual", "HandleVestChanged", "HandleCoreCarrierChanged",
+                 "NetworkVariable<int> weaponId", "characterVisualRoot.localScale",
                  "characterController.height = 1.82f", "allVisualRenderers[i].enabled = alive && !IsOwner"):
     assert required in network_player, f"Missing multiplayer player/weapon presentation feature: {required}"
 

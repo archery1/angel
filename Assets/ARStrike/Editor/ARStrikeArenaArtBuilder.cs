@@ -109,6 +109,10 @@ namespace ARStrike.Editor
                 new Vector3(0f, 0.98f, 0.01f), new Vector3(0.48f, 0.48f, 0.31f), "M_ArmorDark", Color.black);
             CreatePart(PrimitiveType.Cube, "Chest_Rig", visuals,
                 new Vector3(0f, 0.99f, 0.18f), new Vector3(0.37f, 0.30f, 0.08f), "M_ArmorMid", Color.black);
+            CreatePart(PrimitiveType.Cube, "Armor_Vest_Visual", visuals,
+                new Vector3(0f, 0.98f, 0.235f), new Vector3(0.42f, 0.34f, 0.075f), "M_Vest", new Color(0.18f, 0.32f, 0.29f));
+            CreatePart(PrimitiveType.Cube, "Vest_Upper_Buckle", visuals,
+                new Vector3(0f, 1.18f, 0.28f), new Vector3(0.11f, 0.06f, 0.025f), "M_Safety", Color.white);
             CreatePart(PrimitiveType.Cube, "Belt", visuals,
                 new Vector3(0f, 0.60f, 0.02f), new Vector3(0.48f, 0.12f, 0.31f), "M_ArmorMid", Color.black);
             CreatePart(PrimitiveType.Cube, "Backpack", visuals,

@@ -63,6 +63,8 @@ namespace ARStrike.Networking
         private Renderer[] allVisualRenderers;
         private Transform thirdPersonWeaponRoot;
         private Transform viewModelRoot;
+        private Transform vestVisual;
+        private Transform coreCarrierVisual;
         private ARStrikeNetworkPlayer spectateTarget;
         private readonly MaterialPropertyBlock teamMaterialBlock = new MaterialPropertyBlock();
 
@@ -136,6 +138,8 @@ namespace ARStrike.Networking
             allVisualRenderers = GetComponentsInChildren<Renderer>(true);
 
             Transform teamIdentity = visualSearchRoot.Find("Team_Identity");
+            vestVisual = visualSearchRoot.Find("Armor_Vest_Visual");
+            coreCarrierVisual = visualSearchRoot.Find("Core_Carrier_Beacon");
             Renderer[] identityRenderers = teamIdentity != null
                 ? teamIdentity.GetComponentsInChildren<Renderer>(true)
                 : Array.Empty<Renderer>();
@@ -165,11 +169,15 @@ namespace ARStrike.Networking
             reserveRounds.OnValueChanged += HandleAmmoChanged;
             team.OnValueChanged += HandleTeamChanged;
             isAlive.OnValueChanged += HandleAliveChanged;
+            vestActive.OnValueChanged += HandleVestChanged;
+            coreCarrier.OnValueChanged += HandleCoreCarrierChanged;
             crouchedState.OnValueChanged += HandleCrouchedChanged;
             roundSpawnState.OnValueChanged += HandleRoundSpawnStateChanged;
 
             ApplyTeamVisual(team.Value);
             ApplyAliveVisual(isAlive.Value);
+            ApplyVestVisual(vestActive.Value);
+            ApplyCoreCarrierVisual(coreCarrier.Value);
             ApplyCrouchVisual(crouchedState.Value);
 
             if (IsOwner)
@@ -187,6 +195,8 @@ namespace ARStrike.Networking
             reserveRounds.OnValueChanged -= HandleAmmoChanged;
             team.OnValueChanged -= HandleTeamChanged;
             isAlive.OnValueChanged -= HandleAliveChanged;
+            vestActive.OnValueChanged -= HandleVestChanged;
+            coreCarrier.OnValueChanged -= HandleCoreCarrierChanged;
             crouchedState.OnValueChanged -= HandleCrouchedChanged;
             roundSpawnState.OnValueChanged -= HandleRoundSpawnStateChanged;
             weaponId.OnValueChanged -= HandleWeaponChanged;
@@ -963,6 +973,28 @@ namespace ARStrike.Networking
                     ApplyLocalAimRotation();
                 }
             }
+        }
+
+        private void HandleVestChanged(bool previous, bool current)
+        {
+            ApplyVestVisual(current);
+        }
+
+        private void ApplyVestVisual(bool active)
+        {
+            if (vestVisual != null)
+                vestVisual.gameObject.SetActive(active);
+        }
+
+        private void HandleCoreCarrierChanged(bool previous, bool current)
+        {
+            ApplyCoreCarrierVisual(current);
+        }
+
+        private void ApplyCoreCarrierVisual(bool carrying)
+        {
+            if (coreCarrierVisual != null)
+                coreCarrierVisual.gameObject.SetActive(carrying);
         }
 
         private void HandleCrouchedChanged(bool previous, bool current)
