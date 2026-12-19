@@ -438,7 +438,9 @@ namespace ARStrike.Editor
             }
             else
             {
-                part.isStatic = true;
+                // Mark scene geometry static for Android batching, but keep runtime
+                // soldier and weapon meshes dynamic under the non-static player root.
+                part.isStatic = parent != null && parent.root.gameObject.isStatic;
             }
 
             Renderer renderer = part.GetComponent<Renderer>();
@@ -446,6 +448,38 @@ namespace ARStrike.Editor
                 renderer.sharedMaterial = GetMaterial(materialName, fallbackColor);
 
             return part;
+        }
+
+        private static Color ResolveMaterialColor(string materialName, Color fallbackColor)
+        {
+            switch (materialName)
+            {
+                case "M_Asphalt": return new Color(0.075f, 0.095f, 0.12f);
+                case "M_Concrete": return new Color(0.27f, 0.32f, 0.36f);
+                case "M_DarkMetal": return new Color(0.075f, 0.105f, 0.13f);
+                case "M_ContainerBlue": return new Color(0.055f, 0.17f, 0.26f);
+                case "M_ContainerRed": return new Color(0.34f, 0.095f, 0.075f);
+                case "M_ContainerRib": return new Color(0.11f, 0.15f, 0.18f);
+                case "M_Crate": return new Color(0.19f, 0.23f, 0.27f);
+                case "M_ArmorDark": return new Color(0.045f, 0.06f, 0.078f);
+                case "M_ArmorMid": return new Color(0.13f, 0.16f, 0.19f);
+                case "M_Rubber": return new Color(0.025f, 0.03f, 0.035f);
+                case "M_Glove": return new Color(0.17f, 0.20f, 0.23f);
+                case "M_Visor": return new Color(0.018f, 0.065f, 0.09f);
+                case "M_Vest": return new Color(0.13f, 0.25f, 0.22f);
+                case "M_WeaponBody": return new Color(0.045f, 0.055f, 0.07f);
+                case "M_WeaponMetal": return new Color(0.26f, 0.30f, 0.34f);
+                case "M_WeaponMagazine": return new Color(0.08f, 0.10f, 0.12f);
+                case "M_WeaponAccent": return new Color(0.10f, 0.52f, 0.60f);
+                case "M_Optic": return new Color(0.055f, 0.11f, 0.14f);
+                case "M_SiteA": return new Color(0.06f, 0.40f, 0.72f);
+                case "M_SiteB": return new Color(0.78f, 0.20f, 0.12f);
+                case "M_SiteInner": return new Color(0.18f, 0.35f, 0.40f);
+                case "M_Safety": return new Color(0.95f, 0.58f, 0.12f);
+                case "M_SafetyMuted": return new Color(0.37f, 0.34f, 0.26f);
+                case "M_Team": return Color.white;
+                default: return fallbackColor;
+            }
         }
 
         private static Material GetMaterial(string materialName, Color fallbackColor)
@@ -466,7 +500,7 @@ namespace ARStrike.Editor
 
                 material = new Material(shader);
                 material.name = materialName;
-                material.color = fallbackColor;
+                material.color = ResolveMaterialColor(materialName, fallbackColor);
                 if (material.HasProperty("_Metallic"))
                     material.SetFloat("_Metallic", materialName.Contains("Metal") ? 0.65f : 0.12f);
                 if (material.HasProperty("_Smoothness"))
@@ -475,7 +509,7 @@ namespace ARStrike.Editor
             }
             else
             {
-                material.color = fallbackColor;
+                material.color = ResolveMaterialColor(materialName, fallbackColor);
                 EditorUtility.SetDirty(material);
             }
 
