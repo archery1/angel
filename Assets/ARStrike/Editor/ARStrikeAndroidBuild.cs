@@ -33,7 +33,7 @@ namespace ARStrike.Editor
             PlayerSettings.companyName = "AR STRIKE Studio";
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, PackageId);
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
-            PlayerSettings.Android.minSdkVersion = AndroidApiLevel.AndroidApiLevel26;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.SetApiCompatibilityLevel(
@@ -122,7 +122,7 @@ namespace ARStrike.Editor
             PlayerSettings.companyName = "AR STRIKE Studio";
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, PackageId);
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
-            PlayerSettings.Android.minSdkVersion = AndroidApiLevel.AndroidApiLevel26;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.SetApiCompatibilityLevel(
