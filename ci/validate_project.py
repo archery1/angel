@@ -14,6 +14,7 @@ def read(relative_path: str) -> str:
 manifest = json.loads(read("Packages/manifest.json"))
 dependencies = manifest.get("dependencies", {})
 assert dependencies.get("com.unity.netcode.gameobjects") == "3.3.1", "Unity 6000.7 should use NGO 3.3.1"
+assert dependencies.get("com.unity.transport") == "6.7.0", "NGO 3.3.1 requires Unity Transport 6.7.0"
 assert "com.unity.ugui" not in dependencies, "uGUI is editor-bound as a Unity 6000.7 core package"
 
 version = read("ProjectSettings/ProjectVersion.txt")
@@ -67,6 +68,51 @@ for required in ("TryBeginPlant", "AdvancePlant", "TryBeginDisarm", "AdvanceActi
 for required in ("StartMatch", "TryBeginPlant", "TryBeginDisarm", "TryResolveElimination", "CompleteRound"):
     assert required in match_state, f"Missing match state rule: {required}"
 
+network_player = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkPlayer.cs")
+for required in ("[Rpc(SendTo.Server)]", "ApplyServerInput", "ServerPerformHitscan", "ServerApplyHit",
+                 "NetworkVariable<int> health", "NetworkVariable<int> magazineRounds",
+                 "NetworkVariable<bool> vestActive", "NetworkVariable<Vector2> roundSpawnState",
+                 "CurrentWeaponName", "ServerAllowsCombat", "UpdateSpectatorCamera",
+                 "roundSpawnState.OnValueChanged", "characterController.enabled = IsServer && alive"):
+    assert required in network_player, f"Missing server-authoritative player feature: {required}"
+
+network_match = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMatchController.cs")
+for required in ("DiscoverSpawnedPlayers", "CanApproveConnection", "TryInteractServer",
+                 "EvaluatePlantConditions", "EvaluateDisarmConditions", "TransferCoreCarrier",
+                 "ServerAssignTeam", "SyncNetworkState", "ObjectiveProgress", "ConnectedPlayerCount"):
+    assert required in network_match, f"Missing network match feature: {required}"
+
+network_bootstrap = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkBootstrap.cs")
+for required in ("StartDedicatedServer", "StartDevelopmentHost", "StartClient",
+                 "SetConnectionData", "ConnectionApprovalCallback", "--ar-server", "--ar-client"):
+    assert required in network_bootstrap, f"Missing network bootstrap feature: {required}"
+
+network_hud = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkMobileHud.cs")
+for required in ("NetworkMobileAction.Fire", "NetworkMobileAction.Reload",
+                 "NetworkMobileAction.Interact", "NetworkMobileAction.SwapFreeWeapon",
+                 "VirtualJoystick", "ARStrikeNetworkLookPad", "ObjectiveProgress", "CurrentWeaponName"):
+    assert required in network_hud, f"Missing multiplayer mobile HUD feature: {required}"
+
+site_volume = read("Assets/ARStrike/Scripts/Networking/CoreSiteVolume.cs")
+assert "FindContaining" in site_volume and "bounds.ClosestPoint" in site_volume
+
+multiplayer_builder = read("Assets/ARStrike/Editor/MultiplayerProjectBuilder.cs")
+assert "AR STRIKE/Generate Multiplayer Arena Scene" in multiplayer_builder
+assert "ARStrike_NetworkPlayer.prefab" in multiplayer_builder
+assert "ARStrike_NetworkPrefabs.asset" in multiplayer_builder
+assert "networkPrefabList.Add(new NetworkPrefab { Prefab = playerPrefab })" in multiplayer_builder
+assert "manager.NetworkConfig.Prefabs.NetworkPrefabsLists" in multiplayer_builder
+assert "NetworkManager manager = managerObject.AddComponent<NetworkManager>()" in multiplayer_builder
+assert "matchObject.AddComponent<NetworkObject>()" in multiplayer_builder
+network_manager_block = multiplayer_builder.split("private static void CreateNetworkManager", 1)[1].split("private static void CreateCoreSite", 1)[0]
+assert "managerObject.AddComponent<NetworkObject>()" not in network_manager_block, "NetworkManager service object must not be a replicated NetworkObject"
+
+practice_builder = read("Assets/ARStrike/Editor/StarterProjectBuilder.cs")
+assert "SaveCurrentModifiedScenesIfUserWants" in practice_builder
+assert "AddSceneToBuildSettings(ScenePath)" in practice_builder
+assert "EditorBuildSettings.scenes = new[]" not in practice_builder, "Practice scene generation must preserve other enabled scenes"
+assert "AddSceneToBuildSettings(MultiplayerScenePath)" in multiplayer_builder
+
 read("Assets/ARStrike/Scripts/Gameplay/ARStrikeGameBootstrap.cs")
 read("Assets/ARStrike/Scripts/Combat/TrainingDummy.cs")
 read("Assets/ARStrike/Docs/CORE_BREACH_RULESET.md")
@@ -79,5 +125,5 @@ source_files = list((ROOT / "Assets/ARStrike").rglob("*.cs"))
 assert source_files, "No C# source files found"
 assert all(path.stat().st_size > 0 for path in source_files), "An empty C# source file was found"
 
-print(f"Validated {len(source_files)} C# files, Unity package baseline, five weapon profiles, ammo/reload, mobile controls, team rules, Core objective and match state machines.")
-print("This is repository/source validation only; Unity compilation, Android device testing, multiplayer and Cloudflare deployment remain separate release gates.")
+print(f"Validated {len(source_files)} C# files, NGO/Transport package versions, weapon/ammo rules, Core Breach state machines and server-authoritative network source wiring.")
+print("This is repository/source validation only; Unity Editor compilation, actual prefab/scene generation, Android device testing, public server hosting and Cloudflare deployment remain separate release gates.")

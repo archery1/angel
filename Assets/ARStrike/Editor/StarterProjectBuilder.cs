@@ -15,6 +15,9 @@ namespace ARStrike.Editor
         [MenuItem("AR STRIKE/Generate Prototype Arena Scene")]
         public static void GeneratePrototypeArenaScene()
         {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWants())
+                return;
+
             EnsureFolder("Assets/ARStrike");
             EnsureFolder(SceneFolder);
 
@@ -58,10 +61,7 @@ namespace ARStrike.Editor
             lightObject.transform.rotation = Quaternion.Euler(48f, -32f, 0f);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
-            EditorBuildSettings.scenes = new[]
-            {
-                new EditorBuildSettingsScene(ScenePath, true)
-            };
+            AddSceneToBuildSettings(ScenePath);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -92,6 +92,20 @@ namespace ARStrike.Editor
             GameObject marker = new GameObject(objectName);
             marker.transform.SetParent(parent, false);
             marker.transform.position = position;
+        }
+
+        private static void AddSceneToBuildSettings(string scenePath)
+        {
+            var scenes = new System.Collections.Generic.List<EditorBuildSettingsScene>();
+            scenes.Add(new EditorBuildSettingsScene(scenePath, true));
+
+            foreach (EditorBuildSettingsScene existing in EditorBuildSettings.scenes)
+            {
+                if (existing.path != scenePath && existing.enabled)
+                    scenes.Add(existing);
+            }
+
+            EditorBuildSettings.scenes = scenes.ToArray();
         }
 
         private static void EnsureFolder(string path)

@@ -1,0 +1,400 @@
+using ARStrike.Core;
+using ARStrike.Match;
+using ARStrike.UI;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace ARStrike.Networking
+{
+    /// <summary>Touch HUD for network-owned player objects. All actions become server requests.</summary>
+    public sealed class ARStrikeNetworkMobileHud : MonoBehaviour
+    {
+        private ARStrikeNetworkPlayer player;
+        private VirtualJoystick movementStick;
+        private Text healthText;
+        private Text ammoText;
+        private Text matchText;
+        private Text objectiveText;
+        private float refreshAt;
+
+        public static ARStrikeNetworkMobileHud Create(ARStrikeNetworkPlayer owner)
+        {
+            EnsureEventSystem();
+
+            GameObject canvasObject = new GameObject(
+                "ARSTRIKE_NetworkHUD",
+                typeof(RectTransform),
+                typeof(Canvas),
+                typeof(CanvasScaler),
+                typeof(GraphicRaycaster));
+
+            Canvas canvas = canvasObject.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+
+            CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            ARStrikeNetworkMobileHud hud = canvasObject.AddComponent<ARStrikeNetworkMobileHud>();
+            hud.player = owner;
+            hud.Build();
+            return hud;
+        }
+
+        private static void EnsureEventSystem()
+        {
+            if (EventSystem.current != null)
+                return;
+
+            GameObject eventSystem = new GameObject("EventSystem");
+            eventSystem.AddComponent<EventSystem>();
+            eventSystem.AddComponent<StandaloneInputModule>();
+        }
+
+        private void Build()
+        {
+            RectTransform root = transform as RectTransform;
+
+            GameObject look = CreateImage("Network_Look_Area", root,
+                new Vector2(0.35f, 0f), new Vector2(1f, 1f),
+                Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.002f));
+            look.AddComponent<ARStrikeNetworkLookPad>().Configure(player);
+
+            healthText = CreateText("Network_Health", root,
+                new Vector2(0.03f, 0.9f), new Vector2(0.24f, 0.98f), "HP 100", 30, TextAnchor.MiddleLeft);
+            ammoText = CreateText("Network_Ammo", root,
+                new Vector2(0.73f, 0.9f), new Vector2(0.97f, 0.98f), "60 / 120", 30, TextAnchor.MiddleRight);
+            matchText = CreateText("Network_Match", root,
+                new Vector2(0.30f, 0.91f), new Vector2(0.70f, 0.98f), "WAITING", 22, TextAnchor.MiddleCenter);
+            objectiveText = CreateText("Network_Objective", root,
+                new Vector2(0.31f, 0.82f), new Vector2(0.69f, 0.9f), "", 20, TextAnchor.MiddleCenter);
+
+            CreateCrosshair(root);
+            CreateMovementStick(root);
+
+            CreateAction(root, "FIRE", NetworkMobileAction.Fire,
+                new Vector2(0.87f, 0.20f), new Vector2(160f, 160f));
+            CreateAction(root, "RELOAD", NetworkMobileAction.Reload,
+                new Vector2(0.70f, 0.15f), new Vector2(122f, 96f));
+            CreateAction(root, "INTERACT", NetworkMobileAction.Interact,
+                new Vector2(0.69f, 0.34f), new Vector2(132f, 90f));
+            CreateAction(root, "CROUCH", NetworkMobileAction.Crouch,
+                new Vector2(0.88f, 0.43f), new Vector2(122f, 88f));
+            CreateAction(root, "JUMP", NetworkMobileAction.Jump,
+                new Vector2(0.73f, 0.47f), new Vector2(108f, 82f));
+            CreateAction(root, "SWAP", NetworkMobileAction.SwapFreeWeapon,
+                new Vector2(0.70f, 0.57f), new Vector2(118f, 78f));
+
+            UpdateHud();
+        }
+
+        private void Update()
+        {
+            if (player != null && movementStick != null)
+                player.SetMoveInput(movementStick.Value);
+
+            if (Time.unscaledTime >= refreshAt)
+            {
+                refreshAt = Time.unscaledTime + 0.12f;
+                UpdateHud();
+            }
+        }
+
+        private void UpdateHud()
+        {
+            if (player == null)
+                return;
+
+            if (healthText != null)
+            {
+                healthText.text = player.IsAlive
+                    ? "HP  " + player.CurrentHealth.ToString()
+                        + (player.HasArmorVest ? "  |  VEST READY" : "")
+                    : "ELIMINATED  |  SPECTATING";
+            }
+
+            if (ammoText != null)
+                ammoText.text = player.CurrentWeaponName + "\n"
+                    + player.MagazineRounds + "  /  " + player.ReserveRounds;
+
+            ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
+            if (matchText != null)
+            {
+                if (match == null)
+                {
+                    matchText.text = player.Team.ToString().ToUpperInvariant();
+                }
+                else if (match.CurrentPhase == MatchPhase.WaitingForPlayers
+                    || match.CurrentPhase == MatchPhase.Warmup)
+                {
+                    matchText.text = "LOBBY  " + match.ConnectedPlayerCount + " / "
+                        + GameRules.MaxPlayersPerMatch + "   "
+                        + Mathf.CeilToInt(match.LobbyCountdown).ToString() + "s";
+                }
+                else
+                {
+                    matchText.text = player.Team.ToString().ToUpperInvariant() + "  "
+                        + match.BlueRounds + " : " + match.RedRounds + "  R" + match.CurrentRound
+                        + "   " + Mathf.CeilToInt(match.PhaseTimeRemaining).ToString() + "s";
+                }
+            }
+
+            if (objectiveText != null)
+            {
+                if (match == null)
+                {
+                    objectiveText.text = player.IsCoreCarrier ? "CORE CARRIER" : "";
+                }
+                else
+                {
+                    string site = match.ActiveSiteIndex == 0 ? "A"
+                        : match.ActiveSiteIndex == 1 ? "B" : "-";
+
+                    switch (match.ObjectivePhase)
+                    {
+                        case CoreObjectivePhase.Planting:
+                            objectiveText.text = "PLANTING SITE " + site + "  "
+                                + match.ObjectiveProgress.ToString("0.0") + " / "
+                                + GameRules.PlantDurationSeconds.ToString("0") + "s";
+                            break;
+                        case CoreObjectivePhase.Active:
+                            objectiveText.text = "CORE ACTIVE  SITE " + site + "  "
+                                + Mathf.CeilToInt(match.ObjectiveTimeRemaining).ToString() + "s";
+                            break;
+                        case CoreObjectivePhase.Disarming:
+                            objectiveText.text = "DISARMING  " + site + "  "
+                                + match.ObjectiveProgress.ToString("0.0") + " / "
+                                + GameRules.DisarmDurationSeconds.ToString("0") + "s"
+                                + "  CORE " + Mathf.CeilToInt(match.ObjectiveTimeRemaining).ToString() + "s";
+                            break;
+                        case CoreObjectivePhase.Disarmed:
+                            objectiveText.text = "CORE DISARMED";
+                            break;
+                        case CoreObjectivePhase.Detonated:
+                            objectiveText.text = "CORE DETONATED";
+                            break;
+                        default:
+                            if (player.IsCoreCarrier)
+                                objectiveText.text = "CARRY CORE  •  MOVE TO SITE A OR B";
+                            else if (match.CurrentPhase == MatchPhase.LoadoutPhase)
+                                objectiveText.text = "SELECT YOUR FREE WEAPON";
+                            else
+                                objectiveText.text = match.CurrentPhase.ToString().ToUpperInvariant();
+                            break;
+                    }
+                }
+            }
+        }
+
+        public void HandleAction(NetworkMobileAction action, bool pressed)
+        {
+            if (player == null)
+                return;
+
+            switch (action)
+            {
+                case NetworkMobileAction.Fire:
+                    player.SetFireInput(pressed);
+                    break;
+                case NetworkMobileAction.Reload:
+                    if (pressed)
+                        player.RequestReload();
+                    break;
+                case NetworkMobileAction.Interact:
+                    if (pressed)
+                        player.RequestInteract();
+                    break;
+                case NetworkMobileAction.Jump:
+                    if (pressed)
+                        player.RequestJump();
+                    break;
+                case NetworkMobileAction.Crouch:
+                    player.SetCrouch(pressed);
+                    break;
+                case NetworkMobileAction.SwapFreeWeapon:
+                    if (pressed)
+                    {
+                        WeaponId next = player.CurrentWeapon == WeaponId.FreeRifleA
+                            ? WeaponId.FreeRifleB
+                            : WeaponId.FreeRifleA;
+                        player.RequestEquipWeapon(next);
+                    }
+                    break;
+            }
+        }
+
+        private void CreateMovementStick(RectTransform root)
+        {
+            GameObject baseObject = CreateImage("Network_Move_Stick", root,
+                new Vector2(0.14f, 0.22f), new Vector2(0.14f, 0.22f),
+                Vector2.zero, new Vector2(230f, 230f), new Color(0.04f, 0.08f, 0.12f, 0.42f));
+
+            movementStick = baseObject.AddComponent<VirtualJoystick>();
+            GameObject knob = CreateImage("Network_Move_Knob", baseObject.transform as RectTransform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(92f, 92f), new Color(0.30f, 0.82f, 0.78f, 0.75f));
+            knob.GetComponent<Image>().raycastTarget = false;
+            movementStick.SetKnob(knob.GetComponent<RectTransform>());
+        }
+
+        private void CreateAction(
+            RectTransform root,
+            string label,
+            NetworkMobileAction action,
+            Vector2 anchor,
+            Vector2 size)
+        {
+            GameObject buttonObject = CreateImage(label + "_Control", root,
+                anchor, anchor, Vector2.zero, size, new Color(0.05f, 0.09f, 0.14f, 0.62f));
+
+            buttonObject.AddComponent<ARStrikeNetworkActionButton>().Configure(this, action);
+            Text labelText = CreateText(label + "_Text", buttonObject.transform as RectTransform,
+                Vector2.zero, Vector2.one, label, action == NetworkMobileAction.Fire ? 27 : 18,
+                TextAnchor.MiddleCenter);
+            labelText.raycastTarget = false;
+        }
+
+        private static void CreateCrosshair(RectTransform root)
+        {
+            Color color = new Color(0.92f, 1f, 0.96f, 0.9f);
+            CreateImage("Network_Crosshair_Center", root, new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(7f, 7f), color);
+            CreateImage("Network_Crosshair_Top", root, new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), new Vector2(0f, 14f), new Vector2(3f, 11f), color);
+            CreateImage("Network_Crosshair_Bottom", root, new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), new Vector2(0f, -14f), new Vector2(3f, 11f), color);
+            CreateImage("Network_Crosshair_Left", root, new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), new Vector2(-14f, 0f), new Vector2(11f, 3f), color);
+            CreateImage("Network_Crosshair_Right", root, new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), new Vector2(14f, 0f), new Vector2(11f, 3f), color);
+        }
+
+        private static GameObject CreateImage(
+            string name,
+            RectTransform parent,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 position,
+            Vector2 size,
+            Color color)
+        {
+            GameObject item = new GameObject(name, typeof(RectTransform), typeof(Image));
+            item.transform.SetParent(parent, false);
+
+            RectTransform rect = item.GetComponent<RectTransform>();
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.anchoredPosition = position;
+            rect.sizeDelta = size;
+
+            Image image = item.GetComponent<Image>();
+            image.color = color;
+            return item;
+        }
+
+        private static Text CreateText(
+            string name,
+            RectTransform parent,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            string value,
+            int fontSize,
+            TextAnchor alignment)
+        {
+            GameObject item = new GameObject(name, typeof(RectTransform), typeof(Text));
+            item.transform.SetParent(parent, false);
+
+            RectTransform rect = item.GetComponent<RectTransform>();
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            Text text = item.GetComponent<Text>();
+            text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.text = value;
+            text.fontSize = fontSize;
+            text.alignment = alignment;
+            text.color = Color.white;
+            text.raycastTarget = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+            return text;
+        }
+    }
+
+    public enum NetworkMobileAction
+    {
+        Fire = 0,
+        Reload = 1,
+        Interact = 2,
+        Jump = 3,
+        Crouch = 4,
+        SwapFreeWeapon = 5
+    }
+
+    public sealed class ARStrikeNetworkLookPad : MonoBehaviour, IDragHandler
+    {
+        private ARStrikeNetworkPlayer owner;
+
+        public void Configure(ARStrikeNetworkPlayer player)
+        {
+            owner = player;
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (owner != null)
+                owner.AddLookInput(eventData.delta);
+        }
+    }
+
+    public sealed class ARStrikeNetworkActionButton : MonoBehaviour,
+        IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+    {
+        private ARStrikeNetworkMobileHud hud;
+        private NetworkMobileAction action;
+        private bool pressed;
+
+        public void Configure(ARStrikeNetworkMobileHud ownerHud, NetworkMobileAction buttonAction)
+        {
+            hud = ownerHud;
+            action = buttonAction;
+        }
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            if (pressed)
+                return;
+
+            pressed = true;
+            hud?.HandleAction(action, true);
+        }
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            Release();
+        }
+
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            Release();
+        }
+
+        private void OnDisable()
+        {
+            Release();
+        }
+
+        private void Release()
+        {
+            if (!pressed)
+                return;
+
+            pressed = false;
+            hud?.HandleAction(action, false);
+        }
+    }
+}

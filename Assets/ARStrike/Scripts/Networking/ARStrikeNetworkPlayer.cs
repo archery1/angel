@@ -1,0 +1,913 @@
+using System;
+using System.Collections;
+using ARStrike.Combat;
+using ARStrike.Core;
+using ARStrike.Match;
+using ARStrike.Weapons;
+using Unity.Netcode;
+using Unity.Netcode.Components;
+using UnityEngine;
+
+namespace ARStrike.Networking
+{
+    /// <summary>
+    /// Player object for competitive matches.
+    /// Input is submitted by the owning client, but movement, weapon cadence, ammo,
+    /// raycasts, damage and armor consumption are simulated by the server.
+    /// </summary>
+    [RequireComponent(typeof(NetworkObject))]
+    [RequireComponent(typeof(NetworkTransform))]
+    [RequireComponent(typeof(CharacterController))]
+    public sealed class ARStrikeNetworkPlayer : NetworkBehaviour
+    {
+        private readonly NetworkVariable<byte> team =
+            new NetworkVariable<byte>((byte)TeamSide.Blue, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<int> health =
+            new NetworkVariable<int>(GameRules.DefaultPlayerHealth, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<bool> isAlive =
+            new NetworkVariable<bool>(true, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<int> weaponId =
+            new NetworkVariable<int>((int)WeaponId.FreeRifleA, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<int> magazineRounds =
+            new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<int> reserveRounds =
+            new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<bool> vestEntitled =
+            new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<bool> vestActive =
+            new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<bool> coreCarrier =
+            new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<int> damageSequence =
+            new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<float> aimPitch =
+            new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<Vector2> roundSpawnState =
+            new NetworkVariable<Vector2>(Vector2.zero, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private readonly NetworkVariable<bool> crouchedState =
+            new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        [Header("Server movement validation")]
+        [SerializeField, Min(1f)] private float maxTurnRateDegreesPerSecond = 720f;
+        [SerializeField, Min(1f)] private float maxInputRate = 30f;
+
+        private CharacterController characterController;
+        private Transform cameraPivot;
+        private Camera playerCamera;
+        private ARStrikeNetworkMobileHud mobileHud;
+        private Transform bodyVisual;
+        private Transform headVisual;
+        private Collider headCollider;
+        private Renderer[] teamRenderers;
+        private ARStrikeNetworkPlayer spectateTarget;
+        private readonly MaterialPropertyBlock teamMaterialBlock = new MaterialPropertyBlock();
+
+        private readonly WeaponAmmoState ammo = new WeaponAmmoState();
+        private readonly PlayerLoadout loadout = new PlayerLoadout();
+
+        private Vector2 localMoveInput;
+        private Vector2 serverMoveInput;
+        private float localYaw;
+        private float localPitch;
+        private float serverYaw;
+        private float serverPitch;
+        private float verticalVelocity;
+        private float lastServerInputTime = -100f;
+        private float nextInputSendTime;
+        private float nextShotTime;
+        private float movementSpreadMultiplier = 1f;
+        private bool localCrouched;
+        private bool serverCrouched;
+        private bool localJumpRequested;
+        private bool serverJumpRequested;
+        private bool localFireHeld;
+        private bool serverFireHeld;
+        private bool pendingSemiAutomaticShot;
+        private bool reloading;
+        private float lastDamageTime;
+        private Coroutine reloadCoroutine;
+
+        public TeamSide Team { get { return (TeamSide)team.Value; } }
+        public int CurrentHealth { get { return health.Value; } }
+        public bool IsAlive { get { return isAlive.Value; } }
+        public WeaponId CurrentWeapon { get { return (WeaponId)weaponId.Value; } }
+        public string CurrentWeaponName
+        {
+            get
+            {
+                WeaponDefinition definition;
+                return WeaponCatalog.TryGet(CurrentWeapon, out definition)
+                    ? definition.DisplayName
+                    : "Unknown Weapon";
+            }
+        }
+        public int MagazineRounds { get { return magazineRounds.Value; } }
+        public int ReserveRounds { get { return reserveRounds.Value; } }
+        public bool HasArmorVest { get { return vestActive.Value; } }
+        public bool IsCoreCarrier { get { return coreCarrier.Value; } }
+        public int DamageSequence { get { return damageSequence.Value; } }
+        public float AimPitch { get { return aimPitch.Value; } }
+        public bool IsReloading { get { return reloading; } }
+
+        internal Vector2 ServerMoveInput { get { return serverMoveInput; } }
+        internal bool ServerFireHeld { get { return serverFireHeld; } }
+        internal bool ServerIsCrouched { get { return serverCrouched; } }
+        internal bool ServerIsReloading { get { return reloading; } }
+        internal float ServerLastDamageTime { get { return lastDamageTime; } }
+
+        public event Action<int, int> AmmoChanged;
+        public event Action<int> HealthChanged;
+
+        public override void OnNetworkSpawn()
+        {
+            characterController = GetComponent<CharacterController>();
+            characterController.enabled = IsServer;
+
+            bodyVisual = transform.Find("Player_Body_Visual");
+            headVisual = transform.Find("Head_Hitbox");
+            headCollider = headVisual != null ? headVisual.GetComponent<Collider>() : null;
+            teamRenderers = GetComponentsInChildren<Renderer>(true);
+
+            if (IsServer)
+            {
+                team.Value = (byte)TeamSide.Blue;
+                health.Value = GameRules.DefaultPlayerHealth;
+                isAlive.Value = true;
+                weaponId.Value = (int)WeaponId.FreeRifleA;
+                serverYaw = transform.eulerAngles.y;
+                roundSpawnState.Value = new Vector2(0f, serverYaw);
+                lastServerInputTime = Time.unscaledTime;
+                InitializeServerWeapon(WeaponId.FreeRifleA);
+            }
+
+            health.OnValueChanged += HandleHealthChanged;
+            magazineRounds.OnValueChanged += HandleAmmoChanged;
+            reserveRounds.OnValueChanged += HandleAmmoChanged;
+            team.OnValueChanged += HandleTeamChanged;
+            isAlive.OnValueChanged += HandleAliveChanged;
+            crouchedState.OnValueChanged += HandleCrouchedChanged;
+            roundSpawnState.OnValueChanged += HandleRoundSpawnStateChanged;
+
+            ApplyTeamVisual(team.Value);
+            ApplyAliveVisual(isAlive.Value);
+            ApplyCrouchVisual(crouchedState.Value);
+
+            if (IsOwner)
+                InitializeLocalOwner();
+
+            ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
+            if (IsServer && match != null)
+                match.RegisterPlayer(this);
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            health.OnValueChanged -= HandleHealthChanged;
+            magazineRounds.OnValueChanged -= HandleAmmoChanged;
+            reserveRounds.OnValueChanged -= HandleAmmoChanged;
+            team.OnValueChanged -= HandleTeamChanged;
+            isAlive.OnValueChanged -= HandleAliveChanged;
+            crouchedState.OnValueChanged -= HandleCrouchedChanged;
+            roundSpawnState.OnValueChanged -= HandleRoundSpawnStateChanged;
+
+            if (reloadCoroutine != null)
+                StopCoroutine(reloadCoroutine);
+
+            if (ARStrikeNetworkMatchController.Instance != null && IsServer)
+                ARStrikeNetworkMatchController.Instance.UnregisterPlayer(this);
+
+            if (mobileHud != null)
+                Destroy(mobileHud.gameObject);
+
+            if (cameraPivot != null)
+                Destroy(cameraPivot.gameObject);
+            else if (playerCamera != null)
+                Destroy(playerCamera.gameObject);
+        }
+
+        private void Update()
+        {
+            if (IsOwner && IsSpawned)
+            {
+                if (IsAlive)
+                    UpdateOwnerInput();
+                else
+                    UpdateSpectatorCamera();
+            }
+
+            if (IsServer && IsSpawned)
+            {
+                SimulateServerMovement();
+                SimulateServerWeapon();
+            }
+        }
+
+        private void InitializeLocalOwner()
+        {
+            localYaw = transform.eulerAngles.y;
+            localPitch = 0f;
+
+            GameObject pivotObject = new GameObject("Local_Aim_Pivot");
+            cameraPivot = pivotObject.transform;
+            cameraPivot.SetParent(transform, false);
+            cameraPivot.localPosition = new Vector3(0f, localCrouched ? 0.98f : 1.58f, 0f);
+
+            GameObject cameraObject = new GameObject("Local_Player_Camera");
+            cameraObject.transform.SetParent(cameraPivot, false);
+            cameraObject.transform.localPosition = Vector3.zero;
+            cameraObject.transform.localRotation = Quaternion.identity;
+
+            playerCamera = cameraObject.AddComponent<Camera>();
+            playerCamera.tag = "MainCamera";
+            playerCamera.fieldOfView = 76f;
+            playerCamera.nearClipPlane = 0.05f;
+            playerCamera.farClipPlane = 180f;
+            cameraObject.AddComponent<AudioListener>();
+
+            mobileHud = ARStrikeNetworkMobileHud.Create(this);
+            ApplyLocalAimRotation();
+        }
+
+        private void UpdateOwnerInput()
+        {
+#if UNITY_EDITOR || UNITY_STANDALONE
+            localMoveInput = new Vector2(
+                Input.GetAxisRaw("Horizontal"),
+                Input.GetAxisRaw("Vertical"));
+            localMoveInput = Vector2.ClampMagnitude(localMoveInput, 1f);
+
+            if (Input.GetMouseButton(1))
+                AddLookInput(new Vector2(Input.GetAxisRaw("Mouse X") * 2f, Input.GetAxisRaw("Mouse Y") * 2f));
+
+            if (Input.GetMouseButtonDown(0))
+                SetFireInput(true);
+            else if (Input.GetMouseButtonUp(0))
+                SetFireInput(false);
+
+            if (Input.GetKeyDown(KeyCode.R))
+                RequestReload();
+            if (Input.GetKeyDown(KeyCode.Space))
+                RequestJump();
+            SetCrouch(Input.GetKey(KeyCode.LeftControl));
+            if (Input.GetKeyDown(KeyCode.E))
+                RequestInteract();
+#endif
+            ApplyLocalAimRotation();
+            if (Time.unscaledTime < nextInputSendTime)
+                return;
+
+            nextInputSendTime = Time.unscaledTime + 1f / maxInputRate;
+            if (IsServer)
+                ApplyServerInput(localMoveInput, localYaw, localPitch, localCrouched, localJumpRequested);
+            else
+                SubmitInputServerRpc(localMoveInput, localYaw, localPitch, localCrouched, localJumpRequested);
+
+            localJumpRequested = false;
+        }
+
+        public void SetMoveInput(Vector2 value)
+        {
+            if (!IsOwner)
+                return;
+
+            localMoveInput = Vector2.ClampMagnitude(value, 1f);
+        }
+
+        public void AddLookInput(Vector2 delta)
+        {
+            if (!IsOwner)
+                return;
+
+            localYaw += delta.x * 0.12f;
+            localPitch = Mathf.Clamp(localPitch - delta.y * 0.12f, -82f, 82f);
+            ApplyLocalAimRotation();
+        }
+
+        public void SetFireInput(bool pressed)
+        {
+            if (!IsOwner || localFireHeld == pressed)
+                return;
+
+            localFireHeld = pressed;
+            if (IsServer)
+                ApplyServerFireInput(pressed);
+            else
+                SetFireServerRpc(pressed);
+        }
+
+        public void SetCrouch(bool value)
+        {
+            if (!IsOwner)
+                return;
+
+            localCrouched = value;
+            if (cameraPivot != null)
+            {
+                Vector3 position = cameraPivot.localPosition;
+                position.y = localCrouched ? 0.98f : 1.58f;
+                cameraPivot.localPosition = position;
+            }
+        }
+
+        public void RequestJump()
+        {
+            if (IsOwner && !localCrouched)
+                localJumpRequested = true;
+        }
+
+        public void RequestReload()
+        {
+            if (!IsOwner)
+                return;
+
+            if (IsServer)
+                TryStartServerReload();
+            else
+                ReloadServerRpc();
+        }
+
+        public void RequestInteract()
+        {
+            if (!IsOwner)
+                return;
+
+            if (IsServer)
+                ARStrikeNetworkMatchController.Instance?.TryInteractServer(this);
+            else
+                InteractServerRpc();
+        }
+
+        public void RequestEquipWeapon(WeaponId requestedWeapon)
+        {
+            if (!IsOwner)
+                return;
+
+            int value = (int)requestedWeapon;
+            if (IsServer)
+                TryEquipServer(value);
+            else
+                EquipWeaponServerRpc(value);
+        }
+
+        private void ApplyLocalAimRotation()
+        {
+            if (cameraPivot == null)
+                return;
+
+            float relativeYaw = Mathf.DeltaAngle(transform.eulerAngles.y, localYaw);
+            cameraPivot.localRotation = Quaternion.Euler(localPitch, relativeYaw, 0f);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void SubmitInputServerRpc(
+            Vector2 requestedMove,
+            float requestedYaw,
+            float requestedPitch,
+            bool requestedCrouch,
+            bool jumpRequested,
+            RpcParams rpcParams = default)
+        {
+            if (rpcParams.Receive.SenderClientId != OwnerClientId)
+                return;
+
+            ApplyServerInput(requestedMove, requestedYaw, requestedPitch, requestedCrouch, jumpRequested);
+        }
+
+        private void ApplyServerInput(
+            Vector2 requestedMove,
+            float requestedYaw,
+            float requestedPitch,
+            bool requestedCrouch,
+            bool jumpRequested)
+        {
+            if (!IsServer || !IsAlive || !IsSpawned)
+                return;
+
+            float now = Time.unscaledTime;
+            float elapsed = Mathf.Max(0.001f, now - lastServerInputTime);
+            if (lastServerInputTime > 0f && elapsed < 0.5f / maxInputRate)
+                return;
+
+            lastServerInputTime = now;
+
+            if (!IsFinite(requestedMove.x) || !IsFinite(requestedMove.y)
+                || !IsFinite(requestedYaw) || !IsFinite(requestedPitch))
+                return;
+
+            serverMoveInput = Vector2.ClampMagnitude(requestedMove, 1f);
+
+            float allowedTurn = maxTurnRateDegreesPerSecond * Mathf.Clamp(elapsed, 0f, 0.25f);
+            float yawDelta = Mathf.DeltaAngle(serverYaw, requestedYaw);
+            serverYaw += Mathf.Clamp(yawDelta, -allowedTurn, allowedTurn);
+            float pitchDelta = Mathf.DeltaAngle(serverPitch, requestedPitch);
+            serverPitch += Mathf.Clamp(pitchDelta, -allowedTurn, allowedTurn);
+            serverPitch = Mathf.Clamp(serverPitch, -82f, 82f);
+            serverCrouched = requestedCrouch;
+            crouchedState.Value = serverCrouched;
+            serverJumpRequested |= jumpRequested;
+            aimPitch.Value = serverPitch;
+            transform.rotation = Quaternion.Euler(0f, serverYaw, 0f);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void SetFireServerRpc(bool pressed, RpcParams rpcParams = default)
+        {
+            if (rpcParams.Receive.SenderClientId != OwnerClientId)
+                return;
+
+            ApplyServerFireInput(pressed);
+        }
+
+        private void ApplyServerFireInput(bool pressed)
+        {
+            ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
+            if (!IsServer || !IsAlive || match == null || !match.ServerAllowsCombat)
+            {
+                serverFireHeld = false;
+                pendingSemiAutomaticShot = false;
+                return;
+            }
+
+            if (pressed && !serverFireHeld)
+            {
+                WeaponDefinition selected;
+                if (WeaponCatalog.TryGet((WeaponId)weaponId.Value, out selected)
+                    && selected.FireMode == WeaponFireMode.SemiAutomatic)
+                    pendingSemiAutomaticShot = true;
+            }
+
+            serverFireHeld = pressed;
+        }
+
+        [Rpc(SendTo.Server)]
+        private void ReloadServerRpc(RpcParams rpcParams = default)
+        {
+            if (rpcParams.Receive.SenderClientId == OwnerClientId)
+                TryStartServerReload();
+        }
+
+        [Rpc(SendTo.Server)]
+        private void InteractServerRpc(RpcParams rpcParams = default)
+        {
+            if (rpcParams.Receive.SenderClientId == OwnerClientId)
+                ARStrikeNetworkMatchController.Instance?.TryInteractServer(this);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void EquipWeaponServerRpc(int requestedWeapon, RpcParams rpcParams = default)
+        {
+            if (rpcParams.Receive.SenderClientId == OwnerClientId)
+                TryEquipServer(requestedWeapon);
+        }
+
+        private void SimulateServerMovement()
+        {
+            if (!IsAlive || characterController == null || !characterController.enabled)
+                return;
+
+            ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
+            if (match == null || !match.ServerAllowsMovement)
+            {
+                serverMoveInput = Vector2.zero;
+                serverJumpRequested = false;
+                serverCrouched = false;
+                crouchedState.Value = false;
+            }
+
+            if (serverCrouched != (characterController.height < 1.3f))
+            {
+                characterController.height = serverCrouched ? 0.85f : 1.42f;
+                characterController.center = new Vector3(0f, characterController.height * 0.5f, 0f);
+            }
+
+            Vector3 planar = transform.right * serverMoveInput.x + transform.forward * serverMoveInput.y;
+            if (planar.sqrMagnitude > 1f)
+                planar.Normalize();
+
+            float speed = serverCrouched ? GameRules.CrouchSpeed : GameRules.WalkSpeed;
+            movementSpreadMultiplier = serverCrouched
+                ? (serverMoveInput.sqrMagnitude > 0.02f ? 1.2f : 0.78f)
+                : (serverMoveInput.sqrMagnitude > 0.02f ? 1.55f : 1f);
+
+            if (!characterController.isGrounded)
+                movementSpreadMultiplier *= 1.5f;
+
+            if (characterController.isGrounded && verticalVelocity < 0f)
+                verticalVelocity = -2f;
+
+            if (serverJumpRequested && characterController.isGrounded && !serverCrouched)
+                verticalVelocity = Mathf.Sqrt(GameRules.JumpHeight * -2f * GameRules.Gravity);
+
+            serverJumpRequested = false;
+            verticalVelocity += GameRules.Gravity * Time.deltaTime;
+
+            Vector3 motion = planar * speed;
+            motion.y = verticalVelocity;
+            characterController.Move(motion * Time.deltaTime);
+        }
+
+        private void SimulateServerWeapon()
+        {
+            ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
+            if (!IsAlive || reloading || match == null || !match.ServerAllowsCombat)
+            {
+                serverFireHeld = false;
+                pendingSemiAutomaticShot = false;
+                return;
+            }
+
+            WeaponDefinition selected;
+            if (!WeaponCatalog.TryGet((WeaponId)weaponId.Value, out selected))
+                return;
+
+            bool shouldFire = selected.FireMode == WeaponFireMode.Automatic
+                ? serverFireHeld
+                : pendingSemiAutomaticShot;
+
+            if (!shouldFire || Time.time < nextShotTime)
+                return;
+
+            if (!ammo.TryConsumeRound())
+            {
+                serverFireHeld = false;
+                pendingSemiAutomaticShot = false;
+                return;
+            }
+
+            pendingSemiAutomaticShot = false;
+            nextShotTime = Time.time + 1f / Mathf.Max(0.1f, selected.RoundsPerSecond);
+            ServerPerformHitscan(selected);
+        }
+
+        private void ServerPerformHitscan(WeaponDefinition selected)
+        {
+            Vector3 origin = transform.position + Vector3.up * (serverCrouched ? 0.98f : 1.58f);
+            float spread = selected.SpreadDegrees * movementSpreadMultiplier;
+            Vector2 offset = UnityEngine.Random.insideUnitCircle * Mathf.Tan(spread * Mathf.Deg2Rad);
+            Quaternion aim = Quaternion.Euler(serverPitch, serverYaw, 0f);
+            Vector3 direction = aim * (Vector3.forward
+                + Vector3.right * offset.x
+                + Vector3.up * offset.y);
+
+            RaycastHit hit;
+            if (!Physics.Raycast(
+                    origin,
+                    direction.normalized,
+                    out hit,
+                    selected.EffectiveRange,
+                    Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Ignore))
+                return;
+
+            ARStrikeNetworkPlayer target = hit.collider.GetComponentInParent<ARStrikeNetworkPlayer>();
+            if (target == null || target == this || target.Team == Team)
+                return;
+
+            int finalDamage = selected.Damage;
+            ARStrikeNetworkHitbox hitbox = hit.collider.GetComponent<ARStrikeNetworkHitbox>();
+            if (hitbox != null)
+                finalDamage = Mathf.RoundToInt(finalDamage * hitbox.DamageMultiplier);
+
+            target.ServerApplyHit(finalDamage);
+        }
+
+        internal void ServerApplyHit(int damage)
+        {
+            if (!IsServer || !IsAlive || damage <= 0)
+                return;
+
+            damageSequence.Value++;
+            lastDamageTime = Time.time;
+
+            if (vestActive.Value)
+            {
+                vestActive.Value = false;
+                return;
+            }
+
+            health.Value = Mathf.Max(0, health.Value - damage);
+            if (health.Value <= 0)
+            {
+                isAlive.Value = false;
+                serverFireHeld = false;
+                pendingSemiAutomaticShot = false;
+                serverMoveInput = Vector2.zero;
+
+                ARStrikeNetworkMatchController.Instance?.HandlePlayerEliminated(this);
+            }
+        }
+
+        private void TryStartServerReload()
+        {
+            ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
+            if (!IsServer || !IsAlive || reloading || !ammo.IsConfigured
+                || match == null || !match.ServerAllowsCombat)
+                return;
+
+            if (!ammo.HasReserveAmmo || ammo.CurrentMagazineRounds >= ammo.MagazineCapacity)
+                return;
+
+            reloadCoroutine = StartCoroutine(ServerReloadRoutine());
+        }
+
+        private IEnumerator ServerReloadRoutine()
+        {
+            WeaponDefinition selected;
+            if (!WeaponCatalog.TryGet((WeaponId)weaponId.Value, out selected))
+                yield break;
+
+            reloading = true;
+            serverFireHeld = false;
+            pendingSemiAutomaticShot = false;
+            yield return new WaitForSeconds(selected.ReloadSeconds);
+
+            if (IsServer && IsSpawned && IsAlive)
+                ammo.TryReload();
+
+            reloading = false;
+            reloadCoroutine = null;
+        }
+
+        private void TryEquipServer(int requestedWeapon)
+        {
+            if (!IsServer || reloading || !Enum.IsDefined(typeof(WeaponId), requestedWeapon))
+                return;
+
+            ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
+            if (match == null || !match.ServerAllowsLoadoutChanges)
+                return;
+
+            WeaponId requested = (WeaponId)requestedWeapon;
+            bool premiumUnlocked = false; // Must be set by trusted purchase validation, never by client input.
+            if (!loadout.TryEquipWeapon(requested, premiumUnlocked))
+                return;
+
+            WeaponDefinition selected;
+            if (!WeaponCatalog.TryGet(requested, out selected) || !ammo.Initialize(selected))
+                return;
+
+            weaponId.Value = requestedWeapon;
+            UpdateNetworkAmmo();
+        }
+
+        private void InitializeServerWeapon(WeaponId selectedWeapon)
+        {
+            WeaponDefinition selected;
+            if (!WeaponCatalog.TryGet(selectedWeapon, out selected))
+                return;
+
+            ammo.AmmoChanged -= HandleServerAmmoChanged;
+            ammo.AmmoChanged += HandleServerAmmoChanged;
+            ammo.Initialize(selected);
+            UpdateNetworkAmmo();
+        }
+
+        private void HandleServerAmmoChanged(int magazine, int reserve)
+        {
+            if (!IsServer)
+                return;
+
+            magazineRounds.Value = magazine;
+            reserveRounds.Value = reserve;
+        }
+
+        private void UpdateNetworkAmmo()
+        {
+            if (!IsServer)
+                return;
+
+            magazineRounds.Value = ammo.CurrentMagazineRounds;
+            reserveRounds.Value = ammo.ReserveRounds;
+        }
+
+        internal void ServerAssignTeam(TeamSide value)
+        {
+            if (!IsServer)
+                return;
+
+            team.Value = (byte)value;
+            ApplyTeamVisual(team.Value);
+        }
+
+        internal void ServerAssignCoreCarrier(bool value)
+        {
+            if (IsServer)
+                coreCarrier.Value = value;
+        }
+
+        internal void ServerSetArmorEntitlement(bool entitled)
+        {
+            if (!IsServer)
+                return;
+
+            vestEntitled.Value = entitled;
+            vestActive.Value = entitled;
+        }
+
+        internal void ServerResetForRound(Vector3 spawnPosition, Quaternion spawnRotation)
+        {
+            if (!IsServer)
+                return;
+
+            transform.SetPositionAndRotation(spawnPosition, spawnRotation);
+            characterController.enabled = true;
+            if (headCollider != null)
+                headCollider.enabled = true;
+            serverYaw = spawnRotation.eulerAngles.y;
+            roundSpawnState.Value = new Vector2(roundSpawnState.Value.x + 1f, serverYaw);
+            serverPitch = 0f;
+            aimPitch.Value = 0f;
+            lastServerInputTime = Time.unscaledTime;
+            nextInputSendTime = 0f;
+            verticalVelocity = 0f;
+            serverMoveInput = Vector2.zero;
+            serverFireHeld = false;
+            pendingSemiAutomaticShot = false;
+            serverCrouched = false;
+            reloading = false;
+
+            if (reloadCoroutine != null)
+                StopCoroutine(reloadCoroutine);
+
+            characterController.height = 1.42f;
+            characterController.center = new Vector3(0f, 0.71f, 0f);
+            crouchedState.Value = false;
+            serverCrouched = false;
+            health.Value = GameRules.DefaultPlayerHealth;
+            isAlive.Value = true;
+            vestActive.Value = vestEntitled.Value;
+            damageSequence.Value = 0;
+
+            InitializeServerWeapon((WeaponId)weaponId.Value);
+        }
+
+        private void HandleHealthChanged(int previous, int current)
+        {
+            HealthChanged?.Invoke(current);
+        }
+
+        private void HandleTeamChanged(byte previous, byte current)
+        {
+            ApplyTeamVisual(current);
+        }
+
+        private void HandleAliveChanged(bool previous, bool current)
+        {
+            ApplyAliveVisual(current);
+            if (IsOwner && current)
+            {
+                spectateTarget = null;
+                if (cameraPivot != null)
+                {
+                    cameraPivot.SetParent(transform, false);
+                    cameraPivot.localPosition = new Vector3(0f, localCrouched ? 0.98f : 1.58f, 0f);
+                    ApplyLocalAimRotation();
+                }
+            }
+        }
+
+        private void HandleCrouchedChanged(bool previous, bool current)
+        {
+            ApplyCrouchVisual(current);
+        }
+
+        private void HandleRoundSpawnStateChanged(Vector2 previous, Vector2 current)
+        {
+            if (!IsOwner)
+                return;
+
+            localYaw = current.y;
+            localPitch = 0f;
+            localMoveInput = Vector2.zero;
+            localCrouched = false;
+            localFireHeld = false;
+            spectateTarget = null;
+
+            if (cameraPivot != null)
+            {
+                cameraPivot.SetParent(transform, false);
+                cameraPivot.localPosition = new Vector3(0f, 1.58f, 0f);
+                ApplyLocalAimRotation();
+            }
+        }
+
+        private void ApplyTeamVisual(byte teamValue)
+        {
+            if (teamRenderers == null)
+                return;
+
+            Color teamColor = (TeamSide)teamValue == TeamSide.Red
+                ? new Color(0.82f, 0.20f, 0.16f, 1f)
+                : new Color(0.16f, 0.48f, 0.82f, 1f);
+
+            for (int i = 0; i < teamRenderers.Length; i++)
+            {
+                Renderer renderer = teamRenderers[i];
+                if (renderer == null)
+                    continue;
+
+                renderer.GetPropertyBlock(teamMaterialBlock);
+                teamMaterialBlock.SetColor("_BaseColor", teamColor);
+                teamMaterialBlock.SetColor("_Color", teamColor);
+                renderer.SetPropertyBlock(teamMaterialBlock);
+            }
+        }
+
+        private void ApplyAliveVisual(bool alive)
+        {
+            if (teamRenderers != null)
+            {
+                for (int i = 0; i < teamRenderers.Length; i++)
+                {
+                    if (teamRenderers[i] != null)
+                        teamRenderers[i].enabled = alive;
+                }
+            }
+
+            // Dead bodies must not block server hitscan or retain a standing capsule.
+            if (headCollider != null)
+                headCollider.enabled = alive;
+
+            if (characterController != null)
+                characterController.enabled = IsServer && alive;
+        }
+
+        private void ApplyCrouchVisual(bool crouched)
+        {
+            if (bodyVisual != null)
+            {
+                bodyVisual.localPosition = new Vector3(0f, crouched ? 0.55f : 0.78f, 0f);
+                bodyVisual.localScale = crouched
+                    ? new Vector3(0.68f, 0.52f, 0.68f)
+                    : new Vector3(0.68f, 0.78f, 0.68f);
+            }
+
+            if (headVisual != null)
+                headVisual.localPosition = new Vector3(0f, crouched ? 1.1f : 1.62f, 0f);
+        }
+
+        private void UpdateSpectatorCamera()
+        {
+            if (cameraPivot == null)
+                return;
+
+            if (spectateTarget == null || !spectateTarget.IsSpawned || !spectateTarget.IsAlive)
+            {
+                ARStrikeNetworkPlayer[] allPlayers = FindObjectsByType<ARStrikeNetworkPlayer>(FindObjectsSortMode.None);
+                spectateTarget = null;
+
+                for (int i = 0; i < allPlayers.Length; i++)
+                {
+                    ARStrikeNetworkPlayer candidate = allPlayers[i];
+                    if (candidate == null || candidate == this || !candidate.IsSpawned
+                        || !candidate.IsAlive || candidate.Team != Team)
+                        continue;
+
+                    if (spectateTarget == null || candidate.OwnerClientId < spectateTarget.OwnerClientId)
+                        spectateTarget = candidate;
+                }
+            }
+
+            if (spectateTarget == null)
+                return;
+
+            if (cameraPivot.parent != null)
+                cameraPivot.SetParent(null, true);
+
+            cameraPivot.position = spectateTarget.transform.position + Vector3.up * 1.58f;
+            cameraPivot.rotation = spectateTarget.transform.rotation
+                * Quaternion.Euler(spectateTarget.AimPitch, 0f, 0f);
+        }
+
+        private void HandleAmmoChanged(int previous, int current)
+        {
+            AmmoChanged?.Invoke(magazineRounds.Value, reserveRounds.Value);
+        }
+
+        private static bool IsFinite(float value)
+        {
+            return !float.IsNaN(value) && !float.IsInfinity(value);
+        }
+
+        private void OnDestroy()
+        {
+            ammo.AmmoChanged -= HandleServerAmmoChanged;
+        }
+    }
+
+    public enum ARStrikeHitZone : byte
+    {
+        Body = 0,
+        Head = 1
+    }
+
+    public sealed class ARStrikeNetworkHitbox : MonoBehaviour
+    {
+        [SerializeField] private ARStrikeHitZone hitZone = ARStrikeHitZone.Body;
+
+        public float DamageMultiplier
+        {
+            get { return hitZone == ARStrikeHitZone.Head ? 1.5f : 1f; }
+        }
+    }
+}

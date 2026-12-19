@@ -1,39 +1,51 @@
 # AR STRIKE
 
-Android-first tactical team shooter project. The first designed mode is **Core Breach**, an original 1v1–4v4 round-based objective mode.
+Android-first tactical team shooter. The original game mode is **Core Breach**, designed for 1v1 through 4v4 round-based objective matches.
 
-## Current repository capability
+## Project baseline
 
-The repository now contains:
-- Unity 6 project baseline and Netcode for GameObjects dependency.
-- A generated greybox arena with two objective-site markers and cover lanes.
-- A runtime first-person practice player with mobile movement, drag-look, fire, reload, crouch and jump controls.
-- A finite-ammunition hitscan prototype with weapon cadence, range, spread and reload timing.
+- Unity Editor: **6000.7.1f1**
+- Netcode for GameObjects: **3.3.1**
+- Unity Transport: **6.7.0**
+- Target platform: Android first
+- Match capacity: 2–8 players, balanced into Blue and Red teams
+
+## Gameplay already represented in source
+
+- A separate offline practice prototype with first-person movement, touch look, movement joystick, fire, reload, crouch and jump.
+- Finite-ammunition hitscan logic with rate of fire, effective range, spread and reload time.
 - Five fictional weapon balance profiles: two free and three premium-locked.
-- Free Rifle A starts with 3 × 60-round magazines (60 loaded + 120 reserve).
-- Respawning practice targets.
-- Core Breach rules and team balancing definitions for 2–8 players.
-- Deterministic Core Breach match/objective state machines for loadout/live/result phases, 9-round scoring, side swaps, plant/disarm countdowns, detonation and elimination outcomes.
-- .NET CI tests for team sizes, round flow, objective timing, 180-round ammo consumption/reload and premium weapon DPS parity.
+- Free Rifle A starts with three 60-round magazines: 60 loaded and 120 reserve.
+- A one-hit armor vest component.
+- A respawning practice-target component and a greybox practice-scene generator.
+- Pure C# Core Breach match and objective state machines, covered by CI tests.
+- A separate server-authoritative multiplayer source layer: network player, round coordinator, objective-site validation, player/team/health/ammo/vest NetworkVariables and touch controls.
+- A Unity Editor generator for the multiplayer scene and network player prefab.
 
-## Build the practice scene
+## Create the offline practice scene
 
-1. Open this repository with Unity Editor **6000.7.1f1**.
-2. Allow Package Manager to resolve Packages/manifest.json.
+1. Open the repository with Unity Editor **6000.7.1f1**.
+2. Allow Package Manager to resolve `Packages/manifest.json`.
 3. Select **AR STRIKE > Generate Prototype Arena Scene**.
-4. Open Assets/ARStrike/Scenes/ARStrike_Prototype.unity and press Play.
-5. In Editor, use WASD, hold right mouse button to look, left mouse button to fire, R to reload, Ctrl to crouch and Space to jump. On Android, use the on-screen joystick, drag-look surface and action controls.
+4. Open `Assets/ARStrike/Scenes/ARStrike_Prototype.unity` and press Play.
+5. Editor controls: WASD, hold right mouse button to look, left mouse button to fire, R to reload, Ctrl to crouch and Space to jump. Android uses the on-screen joystick, look surface and action controls.
 
-The runtime scene generator creates a greybox training range and practice targets. The Core Breach state machines are tested as a pure C# rules layer, but actual site interaction, online match orchestration and server-authoritative combat are not yet connected. This is a gameplay prototype, not a finished production map or complete competitive match.
+## Create the multiplayer test scene
+
+1. Select **AR STRIKE > Generate Multiplayer Arena Scene**.
+2. Open `Assets/ARStrike/Scenes/ARStrike_Multiplayer.unity`.
+3. Press Play and use the development-only Network QA panel.
+4. Start **Host (QA)** in one instance and join from a second instance using the host's reachable address.
+5. For a server process, launch a build with `--ar-server --ar-port=7777`. Join with `--ar-client --ar-address=SERVER_IP --ar-port=7777`.
+
+The direct Unity Transport path is for local/LAN integration testing. A reachable public server, firewall/UDP configuration, Unity Authentication or signed join-ticket validation, Relay or dedicated-server hosting, matchmaking and production operations are not yet configured. Host mode is not the production competitive topology.
 
 ## Competitive rules
 
-See Assets/ARStrike/Docs/CORE_BREACH_RULESET.md.
+See `Assets/ARStrike/Docs/CORE_BREACH_RULESET.md`.
 
-## Multiplayer architecture
+## Multiplayer architecture and release status
 
-See Assets/ARStrike/Docs/NETWORKING_PLAN.md. Unity Netcode must own competitive movement and combat results. Cloudflare Durable Objects are reserved for lobby/matchmaking coordination, not high-frequency authoritative FPS simulation.
+See `Assets/ARStrike/Docs/NETWORKING_PLAN.md` and `Assets/ARStrike/Docs/ROADMAP.md`.
 
-## Important status
-
-The repository workflow checks project configuration and expected source files. It does **not** run the Unity Editor, compile the Unity C# assemblies, produce an APK, connect real players or deploy Cloudflare services. Those release gates remain open until the required Unity build environment and service configuration are available.
+GitHub Actions compiles and runs the pure C# domain test project and statically validates the Unity source structure. It does **not** run the Unity Editor, compile the Unity assemblies, generate the scenes/prefab, build an APK, prove multiplayer connectivity or deploy Cloudflare services. Those steps remain release gates until an actual Unity build environment and the required service configuration are available.
