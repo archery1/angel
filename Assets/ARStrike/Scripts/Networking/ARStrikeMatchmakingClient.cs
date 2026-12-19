@@ -57,7 +57,40 @@ namespace ARStrike.Networking
                 return;
             }
 
-            StartCoroutine(JoinQueueRoutine(completed));
+            if (networkBootstrap != null && networkBootstrap.IsListening)
+            {
+                completed?.Invoke(false, "You are already connected to a match. Use the post-match button after the result.");
+                return;
+            }
+
+            StartCoroutine(JoinQueueRoutine(completed, false));
+        }
+
+        public void StartNextMatch(Action<bool, string> completed)
+        {
+            if (searchRunning)
+            {
+                completed?.Invoke(false, "A matchmaking search is already running.");
+                return;
+            }
+
+            ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
+            if (match == null || match.CurrentPhase != MatchPhase.MatchOver)
+            {
+                completed?.Invoke(false, "The current match has not finished yet.");
+                return;
+            }
+
+            if (networkBootstrap == null)
+                networkBootstrap = GetComponent<ARStrikeNetworkBootstrap>();
+
+            if (networkBootstrap == null)
+            {
+                completed?.Invoke(false, "Network bootstrap component is missing.");
+                return;
+            }
+
+            StartCoroutine(JoinQueueRoutine(completed, true));
         }
 
         public void LeaveQueue(Action<bool, string> completed = null)
@@ -71,7 +104,7 @@ namespace ARStrike.Networking
             StartCoroutine(LeaveQueueRoutine(completed));
         }
 
-        private IEnumerator JoinQueueRoutine(Action<bool, string> completed)
+        private IEnumerator JoinQueueRoutine(Action<bool, string> completed, bool rematch)
         {
             searchRunning = true;
             statusMessage = "Signing in";
@@ -95,19 +128,76 @@ namespace ARStrike.Networking
             }
 
             string route = "/v1/queue/" + Uri.EscapeDataString(region) + "/core-breach/";
-            statusMessage = "Joining the " + region.ToUpperInvariant() + " queue";
 
             bool requestOk = false;
             string responseBody = null;
             long responseCode = 0;
+
+            if (rematch)
+            {
+                statusMessage = "Waiting for the previous match to close";
+                float releaseWait = 0f;
+                bool previousMatchReleased = false;
+
+                while (releaseWait < 18f)
+                {
+                    requestOk = false;
+                    responseBody = null;
+                    responseCode = 0;
+                    yield return SendRequest(route + "status", "GET", null, (ok, body, code) =>
+                    {
+                        requestOk = ok;
+                        responseBody = body;
+                        responseCode = code;
+                    });
+
+                    if (!requestOk)
+                    {
+                        Finish(false, "Could not check the previous match state (HTTP " + responseCode + ").", completed);
+                        yield break;
+                    }
+
+                    ARStrikeQueueStatus previous = ParseStatus(responseBody);
+                    if (previous == null)
+                    {
+                        Finish(false, "The previous match status response was invalid.", completed);
+                        yield break;
+                    }
+
+                    if (previous.state == "not_queued")
+                    {
+                        previousMatchReleased = true;
+                        break;
+                    }
+
+                    if (previous.state != "matched" && previous.state != "provisioning")
+                    {
+                        Finish(false, "Previous match state: " + previous.state, completed);
+                        yield break;
+                    }
+
+                    yield return new WaitForSecondsRealtime(1f);
+                    releaseWait += 1f;
+                }
+
+                if (!previousMatchReleased)
+                {
+                    Finish(false, "The dedicated server has not released the previous match yet. Try again shortly.", completed);
+                    yield break;
+                }
+            }
+
+            statusMessage = "Joining the " + region.ToUpperInvariant() + " queue";
+
+            bool joinRequestOk = false;
             yield return SendRequest(route + "join", "POST", "{}", (ok, body, code) =>
             {
-                requestOk = ok;
+                joinRequestOk = ok;
                 responseBody = body;
                 responseCode = code;
             });
 
-            if (!requestOk)
+            if (!joinRequestOk)
             {
                 Finish(false, "Matchmaking request failed (HTTP " + responseCode + ").", completed);
                 yield break;
@@ -132,6 +222,28 @@ namespace ARStrike.Networking
                     {
                         Finish(false, "Network bootstrap component is missing.", completed);
                         yield break;
+                    }
+
+                    if (rematch)
+                    {
+                        if (!networkBootstrap.DisconnectForRematch())
+                        {
+                            Finish(false, "Could not disconnect from the completed match.", completed);
+                            yield break;
+                        }
+
+                        float disconnectWait = 0f;
+                        while (networkBootstrap.IsListening && disconnectWait < 8f)
+                        {
+                            yield return new WaitForSecondsRealtime(0.1f);
+                            disconnectWait += 0.1f;
+                        }
+
+                        if (networkBootstrap.IsListening)
+                        {
+                            Finish(false, "The previous network session did not shut down cleanly.", completed);
+                            yield break;
+                        }
                     }
 
                     networkBootstrap.SetJoinTicket(state.matchId, state.joinTicket);

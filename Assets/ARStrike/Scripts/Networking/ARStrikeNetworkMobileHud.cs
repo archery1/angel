@@ -16,6 +16,11 @@ namespace ARStrike.Networking
         private Text ammoText;
         private Text matchText;
         private Text objectiveText;
+        private GameObject matchOverPanel;
+        private Text matchOverResultText;
+        private Text nextMatchButtonText;
+        private Button nextMatchButton;
+        private bool nextMatchStarting;
         private float refreshAt;
 
         public static ARStrikeNetworkMobileHud Create(ARStrikeNetworkPlayer owner)
@@ -87,6 +92,7 @@ namespace ARStrike.Networking
             CreateAction(root, "SWAP", NetworkMobileAction.SwapFreeWeapon,
                 new Vector2(0.70f, 0.57f), new Vector2(118f, 78f));
 
+            CreateMatchOverPanel(root);
             UpdateHud();
         }
 
@@ -186,6 +192,118 @@ namespace ARStrike.Networking
                     }
                 }
             }
+
+            UpdateMatchOverPanel(match);
+        }
+
+        private void CreateMatchOverPanel(RectTransform root)
+        {
+            matchOverPanel = CreateImage(
+                "Match_Complete_Panel",
+                root,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                Vector2.zero,
+                new Vector2(560f, 300f),
+                new Color(0.025f, 0.045f, 0.075f, 0.94f));
+
+            matchOverResultText = CreateText(
+                "Match_Complete_Result",
+                matchOverPanel.transform as RectTransform,
+                new Vector2(0.08f, 0.55f),
+                new Vector2(0.92f, 0.94f),
+                "MATCH COMPLETE",
+                34,
+                TextAnchor.MiddleCenter);
+            matchOverResultText.raycastTarget = false;
+
+            GameObject buttonObject = CreateImage(
+                "Next_Match_Button",
+                matchOverPanel.transform as RectTransform,
+                new Vector2(0.18f, 0.12f),
+                new Vector2(0.82f, 0.43f),
+                Vector2.zero,
+                Vector2.zero,
+                new Color(0.12f, 0.48f, 0.43f, 1f));
+
+            nextMatchButton = buttonObject.AddComponent<Button>();
+            nextMatchButton.transition = Selectable.Transition.ColorTint;
+            nextMatchButton.onClick.AddListener(StartNextMatch);
+
+            nextMatchButtonText = CreateText(
+                "Next_Match_Button_Text",
+                buttonObject.transform as RectTransform,
+                Vector2.zero,
+                Vector2.one,
+                "FIND NEXT MATCH",
+                24,
+                TextAnchor.MiddleCenter);
+            nextMatchButtonText.raycastTarget = false;
+            matchOverPanel.SetActive(false);
+        }
+
+        private void UpdateMatchOverPanel(ARStrikeNetworkMatchController match)
+        {
+            bool isMatchOver = match != null && match.CurrentPhase == MatchPhase.MatchOver;
+            if (matchOverPanel == null)
+                return;
+
+            matchOverPanel.SetActive(isMatchOver);
+            if (!isMatchOver)
+                return;
+
+            bool won = player.Team == TeamSide.Blue
+                ? match.BlueRounds > match.RedRounds
+                : match.RedRounds > match.BlueRounds;
+
+            if (matchOverResultText != null)
+            {
+                matchOverResultText.text = (won ? "VICTORY" : "DEFEAT")
+                    + "\nFINAL SCORE  "
+                    + match.BlueRounds + " : " + match.RedRounds;
+            }
+
+            if (nextMatchButtonText != null && !nextMatchStarting)
+                nextMatchButtonText.text = "FIND NEXT MATCH";
+        }
+
+        private void StartNextMatch()
+        {
+            if (nextMatchStarting)
+                return;
+
+            ARStrikeMatchmakingClient matchmaking = FindObjectOfType<ARStrikeMatchmakingClient>();
+            if (matchmaking == null)
+            {
+                if (nextMatchResultTextAvailable())
+                    matchOverResultText.text += "\nMATCHMAKING UNAVAILABLE";
+                return;
+            }
+
+            nextMatchStarting = true;
+            if (nextMatchButton != null)
+                nextMatchButton.interactable = false;
+            if (nextMatchButtonText != null)
+                nextMatchButtonText.text = "WAITING FOR QUEUE";
+
+            matchmaking.StartNextMatch((success, message) =>
+            {
+                if (success)
+                    return;
+
+                nextMatchStarting = false;
+                if (nextMatchButton != null)
+                    nextMatchButton.interactable = true;
+                if (nextMatchButtonText != null)
+                    nextMatchButtonText.text = "RETRY NEXT MATCH";
+                if (matchOverResultText != null)
+                    matchOverResultText.text += "\n" + message;
+            });
+        }
+
+        private bool nextMatchResultTextAvailable()
+        {
+            return matchOverResultText != null;
         }
 
         public void HandleAction(NetworkMobileAction action, bool pressed)

@@ -185,6 +185,26 @@ namespace ARStrike.Networking
                 port = (ushort)serverPort;
         }
 
+        public bool IsListening
+        {
+            get { return networkManager != null && networkManager.IsListening; }
+        }
+
+        public bool DisconnectForRematch()
+        {
+            if (networkManager == null)
+                return false;
+
+            if (!networkManager.IsListening)
+                return true;
+
+            if (!networkManager.IsClient || networkManager.IsServer)
+                return false;
+
+            networkManager.Shutdown();
+            return true;
+        }
+
         public void SetClientAddress(string value)
         {
             clientAddress = value;
