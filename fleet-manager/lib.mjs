@@ -28,7 +28,7 @@ export function isValidPublicHost(value) {
       host === "::1" || /^127\./.test(host) || /^10\./.test(host) ||
       /^192\.168\./.test(host) || /^169\.254\./.test(host) ||
       /^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false;
-  return /^[A-Za-z0-9.:-]+$/.test(host);
+  return /^[A-Za-z0-9.-]+$/.test(host);
 }
 
 export function parseConfig(env = process.env) {
