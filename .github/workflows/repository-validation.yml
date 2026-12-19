@@ -34,6 +34,9 @@ jobs:
       - name: Test dedicated-server fleet manager
         run: node --test fleet-manager/manager.test.mjs
 
+      - name: Check fleet manager JavaScript syntax
+        run: node --check fleet-manager/lib.mjs && node --check fleet-manager/manager.mjs
+
       - name: Validate Unity project and gameplay sources
         run: python3 ci/validate_project.py
 
