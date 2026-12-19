@@ -28,6 +28,8 @@ internal static class Program
 
     private static void ValidateMatchRules()
     {
+        Check(GameRules.SprintSpeed > GameRules.WalkSpeed, "Sprint must be faster than standard movement");
+        Check(GameRules.CrouchSpeed < GameRules.WalkSpeed, "Crouch movement must remain slower than walking");
         Check(MatchPlayerCount.IsValid(2), "2-player matches must be valid");
         Check(MatchPlayerCount.IsValid(8), "8-player matches must be valid");
         Check(!MatchPlayerCount.IsValid(1), "1-player matches must be invalid");

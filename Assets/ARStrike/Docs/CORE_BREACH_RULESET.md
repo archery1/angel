@@ -45,4 +45,4 @@ These are initial tuning values, not immutable design decisions. They should be 
 
 ## Practice scene
 
-The generated Unity scene is a greybox training range with cover lanes, two visible site markers, a local first-person player, a runtime touch HUD and respawning static practice targets. The Core objective and match flow now exist as deterministic, C#-tested domain state machines, but they are not yet wired to the scene's interaction controls or the online server. The practice scene is not yet a full Core Breach match.
+The offline practice scene is generated from the same industrial Core Breach arena builder as the multiplayer scene, preserving the same lanes, cover layout, A/B site markers, lighting and navigation landmarks. It has a local first-person player, runtime touch HUD, four respawning targets distributed across the center and both site approaches, and a touch return-to-lobby control. The lobby exposes a separate PRACTICE RANGE entry that does not start matchmaking or require a dedicated server. Practice remains a weapons-and-movement range, not a competitive Core Breach match; objective interactions are exercised only in networked matches.

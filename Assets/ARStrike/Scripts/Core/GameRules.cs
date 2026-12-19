@@ -23,6 +23,7 @@ namespace ARStrike.Core
         public const float RoundResultSeconds = 4f;
 
         public const float WalkSpeed = 4.5f;
+        public const float SprintSpeed = 6.2f;
         public const float CrouchSpeed = 2.1f;
         public const float JumpHeight = 1.1f;
         public const float Gravity = -22f;

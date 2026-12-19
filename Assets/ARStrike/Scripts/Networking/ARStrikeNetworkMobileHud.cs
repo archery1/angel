@@ -16,7 +16,20 @@ namespace ARStrike.Networking
         private Text ammoText;
         private Text matchText;
         private Text objectiveText;
+        private Text hitConfirmText;
+        private Text lookSensitivityText;
+        private Image damageOverlay;
+        private float damageFeedbackUntil;
+        private float hitConfirmUntil;
+        private const string LookSensitivityPreference = "ARSTRIKE_LOOK_SENSITIVITY";
+        private GameObject matchOverPanel;
+        private Text matchOverResultText;
+        private Text nextMatchButtonText;
+        private Button nextMatchButton;
+        private bool nextMatchStarting;
         private float refreshAt;
+        private RectTransform safeAreaRoot;
+        private Rect lastSafeArea;
 
         public static ARStrikeNetworkMobileHud Create(ARStrikeNetworkPlayer owner)
         {
@@ -39,6 +52,7 @@ namespace ARStrike.Networking
 
             ARStrikeNetworkMobileHud hud = canvasObject.AddComponent<ARStrikeNetworkMobileHud>();
             hud.player = owner;
+            owner.SetLookSensitivityMultiplier(PlayerPrefs.GetFloat(LookSensitivityPreference, 1f));
             hud.Build();
             return hud;
         }
@@ -55,7 +69,13 @@ namespace ARStrike.Networking
 
         private void Build()
         {
-            RectTransform root = transform as RectTransform;
+            RectTransform canvasRect = transform as RectTransform;
+            GameObject safeAreaObject = new GameObject("Network_Safe_Area", typeof(RectTransform));
+            safeAreaObject.transform.SetParent(canvasRect, false);
+            safeAreaRoot = safeAreaObject.GetComponent<RectTransform>();
+            ApplySafeArea();
+
+            RectTransform root = safeAreaRoot;
 
             GameObject look = CreateImage("Network_Look_Area", root,
                 new Vector2(0.35f, 0f), new Vector2(1f, 1f),
@@ -71,7 +91,13 @@ namespace ARStrike.Networking
             objectiveText = CreateText("Network_Objective", root,
                 new Vector2(0.31f, 0.82f), new Vector2(0.69f, 0.9f), "", 20, TextAnchor.MiddleCenter);
 
+            CreateSensitivityControls(root);
             CreateCrosshair(root);
+            hitConfirmText = CreateText("Network_Hit_Confirm", root,
+                new Vector2(0.455f, 0.515f), new Vector2(0.545f, 0.565f),
+                "HIT", 22, TextAnchor.MiddleCenter);
+            hitConfirmText.color = new Color(1f, 0.78f, 0.25f, 0.95f);
+            hitConfirmText.enabled = false;
             CreateMovementStick(root);
 
             CreateAction(root, "FIRE", NetworkMobileAction.Fire,
@@ -84,9 +110,19 @@ namespace ARStrike.Networking
                 new Vector2(0.88f, 0.43f), new Vector2(122f, 88f));
             CreateAction(root, "JUMP", NetworkMobileAction.Jump,
                 new Vector2(0.73f, 0.47f), new Vector2(108f, 82f));
-            CreateAction(root, "SWAP", NetworkMobileAction.SwapFreeWeapon,
+            CreateAction(root, "WEAPON", NetworkMobileAction.SwapFreeWeapon,
                 new Vector2(0.70f, 0.57f), new Vector2(118f, 78f));
+            CreateAction(root, "AIM", NetworkMobileAction.Aim,
+                new Vector2(0.88f, 0.58f), new Vector2(118f, 78f));
+            CreateAction(root, "SPRINT", NetworkMobileAction.Sprint,
+                new Vector2(0.14f, 0.43f), new Vector2(132f, 82f));
 
+            CreateMatchOverPanel(root);
+            damageOverlay = CreateImage("Network_Damage_Flash", root,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                new Color(0.82f, 0.035f, 0.025f, 0f)).GetComponent<Image>();
+            damageOverlay.raycastTarget = false;
+            damageOverlay.transform.SetAsLastSibling();
             UpdateHud();
         }
 
@@ -95,11 +131,93 @@ namespace ARStrike.Networking
             if (player != null && movementStick != null)
                 player.SetMoveInput(movementStick.Value);
 
+            if (hitConfirmText != null && hitConfirmText.enabled
+                && Time.unscaledTime >= hitConfirmUntil)
+                hitConfirmText.enabled = false;
+
+            if (damageOverlay != null)
+            {
+                Color flash = damageOverlay.color;
+                flash.a = 0.28f * Mathf.Clamp01((damageFeedbackUntil - Time.unscaledTime) / 0.38f);
+                damageOverlay.color = flash;
+            }
+
             if (Time.unscaledTime >= refreshAt)
             {
                 refreshAt = Time.unscaledTime + 0.12f;
+                ApplySafeArea();
                 UpdateHud();
             }
+        }
+
+
+        public void ShowHitConfirm()
+        {
+            if (hitConfirmText == null)
+                return;
+
+            hitConfirmText.color = new Color(1f, 0.78f, 0.25f, 0.95f);
+            hitConfirmText.enabled = true;
+            hitConfirmUntil = Time.unscaledTime + 0.24f;
+        }
+
+        public void ShowDamageFeedback()
+        {
+            if (damageOverlay == null)
+                return;
+            damageFeedbackUntil = Time.unscaledTime + 0.38f;
+        }
+
+        private void CreateSensitivityControls(RectTransform root)
+        {
+            CreateSensitivityButton(root, "-", new Vector2(0.035f, 0.84f),
+                () => AdjustSensitivity(-0.1f));
+            lookSensitivityText = CreateText("Network_Look_Sensitivity", root,
+                new Vector2(0.07f, 0.81f), new Vector2(0.195f, 0.87f), "LOOK 100%", 16, TextAnchor.MiddleCenter);
+            CreateSensitivityButton(root, "+", new Vector2(0.23f, 0.84f),
+                () => AdjustSensitivity(0.1f));
+        }
+
+        private void CreateSensitivityButton(RectTransform root, string label, Vector2 anchor, System.Action action)
+        {
+            GameObject buttonObject = CreateImage("Look_Sensitivity_" + label, root,
+                anchor, anchor, Vector2.zero, new Vector2(76f, 68f),
+                new Color(0.05f, 0.09f, 0.14f, 0.64f));
+            Button button = buttonObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.ColorTint;
+            button.onClick.AddListener(() => action());
+            Text buttonText = CreateText("Look_Sensitivity_Label_" + label,
+                buttonObject.transform as RectTransform, Vector2.zero, Vector2.one,
+                label, 28, TextAnchor.MiddleCenter);
+            buttonText.raycastTarget = false;
+        }
+
+        private void AdjustSensitivity(float delta)
+        {
+            if (player == null)
+                return;
+            float next = Mathf.Clamp(player.LookSensitivityMultiplier + delta, 0.5f, 2f);
+            player.SetLookSensitivityMultiplier(next);
+            PlayerPrefs.SetFloat(LookSensitivityPreference, next);
+            PlayerPrefs.Save();
+            if (lookSensitivityText != null)
+                lookSensitivityText.text = "LOOK " + Mathf.RoundToInt(next * 100f) + "%";
+        }
+
+        private void ApplySafeArea()
+        {
+            if (safeAreaRoot == null || Screen.width <= 0 || Screen.height <= 0)
+                return;
+
+            Rect safe = Screen.safeArea;
+            if (safe == lastSafeArea)
+                return;
+
+            lastSafeArea = safe;
+            safeAreaRoot.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
+            safeAreaRoot.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
+            safeAreaRoot.offsetMin = Vector2.zero;
+            safeAreaRoot.offsetMax = Vector2.zero;
         }
 
         private void UpdateHud()
@@ -118,6 +236,8 @@ namespace ARStrike.Networking
             if (ammoText != null)
                 ammoText.text = player.CurrentWeaponName + "\n"
                     + player.MagazineRounds + "  /  " + player.ReserveRounds;
+            if (lookSensitivityText != null)
+                lookSensitivityText.text = "LOOK " + Mathf.RoundToInt(player.LookSensitivityMultiplier * 100f) + "%";
 
             ARStrikeNetworkMatchController match = ARStrikeNetworkMatchController.Instance;
             if (matchText != null)
@@ -186,6 +306,118 @@ namespace ARStrike.Networking
                     }
                 }
             }
+
+            UpdateMatchOverPanel(match);
+        }
+
+        private void CreateMatchOverPanel(RectTransform root)
+        {
+            matchOverPanel = CreateImage(
+                "Match_Complete_Panel",
+                root,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                Vector2.zero,
+                new Vector2(560f, 300f),
+                new Color(0.025f, 0.045f, 0.075f, 0.94f));
+
+            matchOverResultText = CreateText(
+                "Match_Complete_Result",
+                matchOverPanel.transform as RectTransform,
+                new Vector2(0.08f, 0.55f),
+                new Vector2(0.92f, 0.94f),
+                "MATCH COMPLETE",
+                34,
+                TextAnchor.MiddleCenter);
+            matchOverResultText.raycastTarget = false;
+
+            GameObject buttonObject = CreateImage(
+                "Next_Match_Button",
+                matchOverPanel.transform as RectTransform,
+                new Vector2(0.18f, 0.12f),
+                new Vector2(0.82f, 0.43f),
+                Vector2.zero,
+                Vector2.zero,
+                new Color(0.12f, 0.48f, 0.43f, 1f));
+
+            nextMatchButton = buttonObject.AddComponent<Button>();
+            nextMatchButton.transition = Selectable.Transition.ColorTint;
+            nextMatchButton.onClick.AddListener(StartNextMatch);
+
+            nextMatchButtonText = CreateText(
+                "Next_Match_Button_Text",
+                buttonObject.transform as RectTransform,
+                Vector2.zero,
+                Vector2.one,
+                "FIND NEXT MATCH",
+                24,
+                TextAnchor.MiddleCenter);
+            nextMatchButtonText.raycastTarget = false;
+            matchOverPanel.SetActive(false);
+        }
+
+        private void UpdateMatchOverPanel(ARStrikeNetworkMatchController match)
+        {
+            bool isMatchOver = match != null && match.CurrentPhase == MatchPhase.MatchOver;
+            if (matchOverPanel == null)
+                return;
+
+            matchOverPanel.SetActive(isMatchOver);
+            if (!isMatchOver)
+                return;
+
+            bool won = player.Team == TeamSide.Blue
+                ? match.BlueRounds > match.RedRounds
+                : match.RedRounds > match.BlueRounds;
+
+            if (matchOverResultText != null)
+            {
+                matchOverResultText.text = (won ? "VICTORY" : "DEFEAT")
+                    + "\nFINAL SCORE  "
+                    + match.BlueRounds + " : " + match.RedRounds;
+            }
+
+            if (nextMatchButtonText != null && !nextMatchStarting)
+                nextMatchButtonText.text = "FIND NEXT MATCH";
+        }
+
+        private void StartNextMatch()
+        {
+            if (nextMatchStarting)
+                return;
+
+            ARStrikeMatchmakingClient matchmaking = FindObjectOfType<ARStrikeMatchmakingClient>();
+            if (matchmaking == null)
+            {
+                if (nextMatchResultTextAvailable())
+                    matchOverResultText.text += "\nMATCHMAKING UNAVAILABLE";
+                return;
+            }
+
+            nextMatchStarting = true;
+            if (nextMatchButton != null)
+                nextMatchButton.interactable = false;
+            if (nextMatchButtonText != null)
+                nextMatchButtonText.text = "WAITING FOR QUEUE";
+
+            matchmaking.StartNextMatch((success, message) =>
+            {
+                if (success)
+                    return;
+
+                nextMatchStarting = false;
+                if (nextMatchButton != null)
+                    nextMatchButton.interactable = true;
+                if (nextMatchButtonText != null)
+                    nextMatchButtonText.text = "RETRY NEXT MATCH";
+                if (matchOverResultText != null)
+                    matchOverResultText.text += "\n" + message;
+            });
+        }
+
+        private bool nextMatchResultTextAvailable()
+        {
+            return matchOverResultText != null;
         }
 
         public void HandleAction(NetworkMobileAction action, bool pressed)
@@ -212,6 +444,12 @@ namespace ARStrike.Networking
                     break;
                 case NetworkMobileAction.Crouch:
                     player.SetCrouch(pressed);
+                    break;
+                case NetworkMobileAction.Aim:
+                    player.SetAimInput(pressed);
+                    break;
+                case NetworkMobileAction.Sprint:
+                    player.SetSprintInput(pressed);
                     break;
                 case NetworkMobileAction.SwapFreeWeapon:
                     if (pressed)
@@ -259,16 +497,26 @@ namespace ARStrike.Networking
         private static void CreateCrosshair(RectTransform root)
         {
             Color color = new Color(0.92f, 1f, 0.96f, 0.9f);
-            CreateImage("Network_Crosshair_Center", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(7f, 7f), color);
-            CreateImage("Network_Crosshair_Top", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(0f, 14f), new Vector2(3f, 11f), color);
-            CreateImage("Network_Crosshair_Bottom", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(0f, -14f), new Vector2(3f, 11f), color);
-            CreateImage("Network_Crosshair_Left", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(-14f, 0f), new Vector2(11f, 3f), color);
-            CreateImage("Network_Crosshair_Right", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(14f, 0f), new Vector2(11f, 3f), color);
+            CreateCrosshairPart("Network_Crosshair_Center", root, Vector2.zero, new Vector2(7f, 7f), color);
+            CreateCrosshairPart("Network_Crosshair_Top", root, new Vector2(0f, 14f), new Vector2(3f, 11f), color);
+            CreateCrosshairPart("Network_Crosshair_Bottom", root, new Vector2(0f, -14f), new Vector2(3f, 11f), color);
+            CreateCrosshairPart("Network_Crosshair_Left", root, new Vector2(-14f, 0f), new Vector2(11f, 3f), color);
+            CreateCrosshairPart("Network_Crosshair_Right", root, new Vector2(14f, 0f), new Vector2(11f, 3f), color);
+        }
+
+        private static void CreateCrosshairPart(
+            string objectName,
+            RectTransform root,
+            Vector2 position,
+            Vector2 size,
+            Color color)
+        {
+            GameObject part = CreateImage(
+                objectName, root,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                position, size, color);
+            Image image = part.GetComponent<Image>();
+            image.raycastTarget = false;
         }
 
         private static GameObject CreateImage(
@@ -332,7 +580,9 @@ namespace ARStrike.Networking
         Interact = 2,
         Jump = 3,
         Crouch = 4,
-        SwapFreeWeapon = 5
+        SwapFreeWeapon = 5,
+        Aim = 6,
+        Sprint = 7
     }
 
     public sealed class ARStrikeNetworkLookPad : MonoBehaviour, IDragHandler
@@ -357,35 +607,64 @@ namespace ARStrike.Networking
         private ARStrikeNetworkMobileHud hud;
         private NetworkMobileAction action;
         private bool pressed;
+        private int activePointerId = int.MinValue;
+        private Image background;
+        private Color normalColor;
+        private Color pressedColor;
 
         public void Configure(ARStrikeNetworkMobileHud ownerHud, NetworkMobileAction buttonAction)
         {
             hud = ownerHud;
             action = buttonAction;
+            background = GetComponent<Image>();
+            if (background != null)
+            {
+                normalColor = background.color;
+                pressedColor = action == NetworkMobileAction.Fire
+                    ? new Color(0.72f, 0.16f, 0.14f, 0.90f)
+                    : new Color(0.12f, 0.55f, 0.52f, 0.90f);
+            }
         }
 
         public void OnPointerDown(PointerEventData eventData)
         {
-            if (pressed)
+            if (activePointerId != int.MinValue)
                 return;
 
+            activePointerId = eventData.pointerId;
             pressed = true;
+            if (background != null)
+                background.color = pressedColor;
             hud?.HandleAction(action, true);
         }
 
         public void OnPointerUp(PointerEventData eventData)
         {
-            Release();
+            if (eventData.pointerId == activePointerId)
+                Release();
         }
 
         public void OnPointerExit(PointerEventData eventData)
         {
-            Release();
+            if (eventData.pointerId == activePointerId)
+                Release();
         }
 
         private void OnDisable()
         {
             Release();
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus)
+                Release();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                Release();
         }
 
         private void Release()
@@ -394,6 +673,9 @@ namespace ARStrike.Networking
                 return;
 
             pressed = false;
+            activePointerId = int.MinValue;
+            if (background != null)
+                background.color = normalColor;
             hud?.HandleAction(action, false);
         }
     }

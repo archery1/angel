@@ -38,12 +38,10 @@ namespace ARStrike.Networking
             new NetworkVariable<byte>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         [SerializeField, Min(1f)] private float lobbyReadyCountdownSeconds = 12f;
-        [SerializeField] private string attackerSpawnName = "Spawn_Red_Attackers";
-        [SerializeField] private string defenderSpawnName = "Spawn_Blue_Defenders";
-
         private readonly List<ARStrikeNetworkPlayer> players = new List<ARStrikeNetworkPlayer>();
         private CoreBreachMatchState matchState;
         private bool matchStarted;
+        private bool matchRoomCloseRequested;
         private int lastPreparedRound;
         private ulong plantOwnerClientId;
         private ulong disarmOwnerClientId;
@@ -113,8 +111,25 @@ namespace ARStrike.Networking
                 return;
             }
 
-            if (matchState == null || matchState.Phase == MatchPhase.MatchOver)
+            if (matchState == null)
             {
+                SyncNetworkState();
+                return;
+            }
+
+            if (matchState.Phase == MatchPhase.MatchOver)
+            {
+                if (!matchRoomCloseRequested)
+                {
+                    matchRoomCloseRequested = true;
+                    NetworkManager manager = NetworkManager.Singleton;
+                    ARStrikeNetworkBootstrap bootstrap = manager != null
+                        ? manager.GetComponent<ARStrikeNetworkBootstrap>()
+                        : null;
+                    if (bootstrap != null && bootstrap.IsAuthenticatedDedicatedServer)
+                        bootstrap.CloseMatchRoom();
+                }
+
                 SyncNetworkState();
                 return;
             }
@@ -332,6 +347,8 @@ namespace ARStrike.Networking
 
             lastPreparedRound = roundNumber;
             players.Sort((a, b) => a.OwnerClientId.CompareTo(b.OwnerClientId));
+            int blueSpawnIndex = 0;
+            int redSpawnIndex = 0;
 
             for (int i = 0; i < players.Count; i++)
             {
@@ -343,9 +360,10 @@ namespace ARStrike.Networking
                 player.ServerAssignTeam(assignedTeam);
                 player.ServerAssignCoreCarrier(false);
 
-                Transform spawn = FindSpawnForTeam(assignedTeam);
-                Vector3 position = spawn != null ? spawn.position : DefaultSpawnForTeam(assignedTeam);
-                Quaternion rotation = spawn != null ? spawn.rotation : Quaternion.identity;
+                int spawnIndex = assignedTeam == TeamSide.Red ? redSpawnIndex++ : blueSpawnIndex++;
+                Transform spawn = FindSpawnForTeam(assignedTeam, spawnIndex);
+                Vector3 position = spawn != null ? spawn.position : DefaultSpawnForTeam(assignedTeam, spawnIndex);
+                Quaternion rotation = spawn != null ? spawn.rotation : DefaultSpawnRotation(assignedTeam);
                 player.ServerResetForRound(position, rotation);
             }
 
@@ -356,19 +374,33 @@ namespace ARStrike.Networking
                 carrier.ServerAssignCoreCarrier(true);
         }
 
-        private Transform FindSpawnForTeam(TeamSide playerTeam)
+        private Transform FindSpawnForTeam(TeamSide playerTeam, int spawnIndex)
         {
-            bool isAttacking = playerTeam == matchState.AttackingSide;
-            string spawnName = isAttacking ? attackerSpawnName : defenderSpawnName;
-            GameObject spawnObject = GameObject.Find(spawnName);
-            return spawnObject != null ? spawnObject.transform : null;
+            string prefix = playerTeam == TeamSide.Red
+                ? "Spawn_Red_Attackers_"
+                : "Spawn_Blue_Defenders_";
+            GameObject spawnObject = GameObject.Find(prefix + (spawnIndex + 1).ToString("00"));
+            if (spawnObject != null)
+                return spawnObject.transform;
+
+            // Missing authored spawn markers fall back to separated team slots rather
+            // than returning one shared legacy point and stacking four players together.
+            return null;
         }
 
-        private static Vector3 DefaultSpawnForTeam(TeamSide team)
+        private static Vector3 DefaultSpawnForTeam(TeamSide team, int spawnIndex)
+        {
+            float offset = (spawnIndex - 1.5f) * 1.9f;
+            return team == TeamSide.Red
+                ? new Vector3(offset, 0.1f, -29f)
+                : new Vector3(offset, 0.1f, 29f);
+        }
+
+        private static Quaternion DefaultSpawnRotation(TeamSide team)
         {
             return team == TeamSide.Red
-                ? new Vector3(0f, 0.1f, -29f)
-                : new Vector3(0f, 0.1f, 29f);
+                ? Quaternion.identity
+                : Quaternion.Euler(0f, 180f, 0f);
         }
 
         private bool EvaluatePlantConditions()

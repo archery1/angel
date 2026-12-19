@@ -18,6 +18,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -26,5 +31,17 @@ jobs:
       - name: Run C# domain rules tests
         run: dotnet run --project ci/DomainRulesTests/ARStrike.DomainRulesTests.csproj --configuration Release
 
+      - name: Test dedicated-server fleet manager
+        run: node --test fleet-manager/manager.test.mjs
+
+      - name: Check fleet manager JavaScript syntax
+        run: node --check fleet-manager/lib.mjs && node --check fleet-manager/manager.mjs && sh -n fleet-manager/start-server.sh
+
+      - name: Test matchmaking lease SQL invariants
+        run: python3 ci/test_matchmaking_sql.py
+
       - name: Validate Unity project and gameplay sources
         run: python3 ci/validate_project.py
+
+      - name: Check matchmaking Worker JavaScript syntax
+        run: node --check cloudflare/ar-strike-matchmaking/src/index.js

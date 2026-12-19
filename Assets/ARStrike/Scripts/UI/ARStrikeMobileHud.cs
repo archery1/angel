@@ -4,10 +4,11 @@ using ARStrike.Weapons;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using UnityEngine.SceneManagement;
 
 namespace ARStrike.UI
 {
-    /// <summary>Runtime mobile HUD: left movement stick, right look surface and combat controls.</summary>
+    /// <summary>Runtime mobile HUD: movement, look, ADS, sprint and combat controls.</summary>
     public sealed class ARStrikeMobileHud : MonoBehaviour
     {
         private FirstPersonPlayerController player;
@@ -18,6 +19,9 @@ namespace ARStrike.UI
         private Text ammoText;
         private Text statusText;
         private float nextHudRefresh;
+        private RectTransform safeAreaRoot;
+        private Rect lastSafeArea;
+        private Vector2 lastScreenSize;
 
         public static ARStrikeMobileHud Create(
             FirstPersonPlayerController playerController,
@@ -68,9 +72,14 @@ namespace ARStrike.UI
 
         private void Build()
         {
-            RectTransform root = transform as RectTransform;
+            RectTransform canvasRect = transform as RectTransform;
+            GameObject safeAreaObject = new GameObject("Practice_Safe_Area", typeof(RectTransform));
+            safeAreaObject.transform.SetParent(canvasRect, false);
+            safeAreaRoot = safeAreaObject.GetComponent<RectTransform>();
+            ApplySafeArea();
 
-            // Transparent right-side surface receives drag input for aiming.
+            RectTransform root = safeAreaRoot;
+
             GameObject lookObject = CreateImage("Look_Area", root, new Vector2(0.35f, 0f),
                 new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.002f));
             lookObject.AddComponent<VirtualLookPad>().Configure(player);
@@ -85,6 +94,10 @@ namespace ARStrike.UI
             CreateCrosshair(root);
             CreateJoystick(root);
 
+            CreateActionButton(root, "AIM", MobileAction.Aim,
+                new Vector2(0.70f, 0.58f), new Vector2(112f, 82f));
+            CreateActionButton(root, "SPRINT", MobileAction.Sprint,
+                new Vector2(0.14f, 0.44f), new Vector2(132f, 82f));
             CreateActionButton(root, "FIRE", MobileAction.Fire,
                 new Vector2(0.86f, 0.21f), new Vector2(168f, 168f));
             CreateActionButton(root, "RELOAD", MobileAction.Reload,
@@ -93,6 +106,7 @@ namespace ARStrike.UI
                 new Vector2(0.88f, 0.46f), new Vector2(126f, 90f));
             CreateActionButton(root, "JUMP", MobileAction.Jump,
                 new Vector2(0.72f, 0.43f), new Vector2(112f, 90f));
+            CreateLobbyButton(root);
 
             UpdateHud();
         }
@@ -106,8 +120,27 @@ namespace ARStrike.UI
             if (Time.unscaledTime >= nextHudRefresh)
             {
                 nextHudRefresh = Time.unscaledTime + 0.12f;
+                ApplySafeArea();
                 UpdateHud();
             }
+        }
+
+        private void ApplySafeArea()
+        {
+            if (safeAreaRoot == null || Screen.width <= 0 || Screen.height <= 0)
+                return;
+
+            Rect safe = Screen.safeArea;
+            Vector2 screenSize = new Vector2(Screen.width, Screen.height);
+            if (safe == lastSafeArea && screenSize == lastScreenSize)
+                return;
+
+            lastSafeArea = safe;
+            lastScreenSize = screenSize;
+            safeAreaRoot.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
+            safeAreaRoot.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
+            safeAreaRoot.offsetMin = Vector2.zero;
+            safeAreaRoot.offsetMax = Vector2.zero;
         }
 
         private void UpdateHud()
@@ -143,7 +176,29 @@ namespace ARStrike.UI
                 case MobileAction.Crouch:
                     player.SetCrouch(pressed);
                     break;
+                case MobileAction.Aim:
+                    player.SetAimInput(pressed);
+                    break;
+                case MobileAction.Sprint:
+                    player.SetSprintInput(pressed);
+                    break;
             }
+        }
+
+        private void CreateLobbyButton(RectTransform root)
+        {
+            GameObject buttonObject = CreateImage("Back_To_Lobby_Button", root,
+                new Vector2(0.88f, 0.77f), new Vector2(0.88f, 0.77f),
+                Vector2.zero, new Vector2(190f, 64f), new Color(0.035f, 0.13f, 0.18f, 0.88f));
+
+            Button button = buttonObject.AddComponent<Button>();
+            button.targetGraphic = buttonObject.GetComponent<Image>();
+            button.transition = Selectable.Transition.ColorTint;
+            button.onClick.AddListener(() => SceneManager.LoadScene("ARStrike_Multiplayer"));
+
+            Text label = CreateText("Back_To_Lobby_Label", buttonObject.transform as RectTransform,
+                Vector2.zero, Vector2.one, "BACK TO LOBBY", 18, TextAnchor.MiddleCenter);
+            label.raycastTarget = false;
         }
 
         private void CreateJoystick(RectTransform root)
@@ -185,16 +240,26 @@ namespace ARStrike.UI
         private void CreateCrosshair(RectTransform root)
         {
             Color crosshair = new Color(0.92f, 1f, 0.96f, 0.9f);
-            CreateImage("Crosshair_Center", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(8f, 8f), crosshair);
-            CreateImage("Crosshair_Top", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(0f, 15f), new Vector2(3f, 12f), crosshair);
-            CreateImage("Crosshair_Bottom", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(0f, -15f), new Vector2(3f, 12f), crosshair);
-            CreateImage("Crosshair_Left", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(-15f, 0f), new Vector2(12f, 3f), crosshair);
-            CreateImage("Crosshair_Right", root, new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(15f, 0f), new Vector2(12f, 3f), crosshair);
+            CreateCrosshairPart("Crosshair_Center", root, Vector2.zero, new Vector2(8f, 8f), crosshair);
+            CreateCrosshairPart("Crosshair_Top", root, new Vector2(0f, 15f), new Vector2(3f, 12f), crosshair);
+            CreateCrosshairPart("Crosshair_Bottom", root, new Vector2(0f, -15f), new Vector2(3f, 12f), crosshair);
+            CreateCrosshairPart("Crosshair_Left", root, new Vector2(-15f, 0f), new Vector2(12f, 3f), crosshair);
+            CreateCrosshairPart("Crosshair_Right", root, new Vector2(15f, 0f), new Vector2(12f, 3f), crosshair);
+        }
+
+        private static void CreateCrosshairPart(
+            string objectName,
+            RectTransform root,
+            Vector2 position,
+            Vector2 size,
+            Color color)
+        {
+            GameObject part = CreateImage(
+                objectName, root,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                position, size, color);
+            Image image = part.GetComponent<Image>();
+            image.raycastTarget = false;
         }
 
         private static GameObject CreateImage(
@@ -257,6 +322,8 @@ namespace ARStrike.UI
         Fire = 0,
         Reload = 1,
         Jump = 2,
-        Crouch = 3
+        Crouch = 3,
+        Aim = 4,
+        Sprint = 5
     }
 }

@@ -34,9 +34,12 @@
 - [ ] Unity Editor compilation of all NGO/UTP scripts and generated prefab/scene.
 - [ ] Connect two separate instances and test 1v1, then 2v2 and 4v4.
 - [ ] Configure production dedicated-server hosting or Unity Relay and public reachability.
-- [ ] Add account authentication and cryptographic signed join-ticket validation.
+- [x] Add Unity Authentication anonymous sign-in and Worker-side RS256 identity JWT verification against Unity JWKS, including project-scoped player validation.
 - [ ] Add client prediction/reconciliation, reconnect, server migration policy, latency and packet-loss simulation.
-- [ ] Build and deploy a dedicated AR STRIKE Cloudflare matchmaking Worker and per-room Durable Object.
+- [x] Add Cloudflare 2–8 player queue and per-match Durable Object rooms with short-lived, opaque, single-use join tickets.
+- [x] Add per-match server assignment leases, heartbeat health checks, stale-server takeover, token fencing, and lease-protected ticket consumption / match closure.
+- [x] Add provider-neutral Docker fleet-manager source, bounded capacity / UDP port allocation, and automated Node tests.
+- [ ] Configure UNITY_PROJECT_ID and both Cloudflare service secrets, deploy the latest Worker source, and verify live health, authorization, ticket, takeover and match-closure paths.
 - [ ] Security review, rate limiting, anti-cheat and load testing.
 
 ## Phase 4 — Inventory and Android release

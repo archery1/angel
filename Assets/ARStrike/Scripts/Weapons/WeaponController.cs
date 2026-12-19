@@ -35,6 +35,7 @@ namespace ARStrike.Weapons
         public int ReserveRounds { get { return ammo.ReserveRounds; } }
         public bool IsReloading { get { return reloading; } }
         public bool IsReady { get { return initialized; } }
+        public float ReloadDuration { get { return initialized ? definition.ReloadSeconds : 0f; } }
 
         public void Initialize(Camera camera, WeaponId weaponId, bool hasPremiumUnlock = false)
         {

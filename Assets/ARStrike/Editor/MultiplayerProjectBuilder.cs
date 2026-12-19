@@ -29,19 +29,60 @@ namespace ARStrike.Editor
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWants())
                 return;
 
+            GenerateMultiplayerAssetsAdditively();
+        }
+
+        [InitializeOnLoadMethod]
+        private static void ScheduleInitialSceneGeneration()
+        {
+            EditorApplication.delayCall += () =>
+            {
+                if (Application.isBatchMode || EditorApplication.isCompiling || EditorApplication.isUpdating)
+                    return;
+
+                // Do not overwrite an existing arena. A missing first-run scene is generated
+                // automatically; existing user edits remain untouched.
+                if (System.IO.File.Exists(MultiplayerScenePath))
+                    return;
+
+                GenerateMultiplayerAssetsAdditively();
+                Debug.Log("AR STRIKE: First-run Core Breach arena, soldier prefab and mobile lobby were generated.");
+            };
+        }
+
+        /// <summary>
+        /// Ensures generated multiplayer assets exist in batch-mode CI without showing editor dialogs.
+        /// Existing scenes and prefabs are preserved.
+        /// </summary>
+        public static void GenerateForBatchBuild()
+        {
+            if (!System.IO.File.Exists(MultiplayerScenePath))
+                GenerateMultiplayerAssetsAdditively();
+            else
+                AddSceneToBuildSettings(MultiplayerScenePath);
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+        }
+
+        private static void GenerateMultiplayerAssetsAdditively()
+        {
             EnsureFolder(RootFolder);
             EnsureFolder(SceneFolder);
             EnsureFolder(PrefabFolder);
 
-            GameObject playerPrefab = CreateNetworkPlayerPrefab();
+            GameObject playerPrefab = ARStrikeArenaArtBuilder.CreateNetworkPlayerPrefab(PlayerPrefabPath);
             if (playerPrefab == null)
             {
                 Debug.LogError("AR STRIKE: Network player prefab could not be generated.");
                 return;
             }
 
-            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            CreateArena(scene);
+            Scene previousScene = SceneManager.GetActiveScene();
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            EditorSceneManager.SetActiveScene(scene);
+
+            ARStrikeArenaArtBuilder.CreateArena(scene);
             CreateNetworkManager(playerPrefab);
 
             EditorSceneManager.SaveScene(scene, MultiplayerScenePath);
@@ -49,9 +90,8 @@ namespace ARStrike.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            Debug.Log(
-                "AR STRIKE multiplayer arena generated. Use the Network QA panel to start a development Host, " +
-                "Dedicated Server or Client. Direct UDP connectivity still requires a reachable server endpoint.");
+            EditorSceneManager.SetActiveScene(previousScene);
+            EditorSceneManager.CloseScene(scene, true);
         }
 
         private static GameObject CreateNetworkPlayerPrefab()
@@ -190,6 +230,8 @@ namespace ARStrike.Editor
             manager.NetworkConfig.EnableSceneManagement = true;
 
             managerObject.AddComponent<ARStrikeNetworkBootstrap>();
+            managerObject.AddComponent<ARStrikeMatchmakingClient>();
+            managerObject.AddComponent<ARStrikeNetworkLobbyHud>();
 
             // The match controller is a separate in-scene NetworkObject, spawned by NGO
             // when the server session starts.
