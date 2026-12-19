@@ -1,0 +1,475 @@
+import { DurableObject } from "cloudflare:workers";
+
+const QUEUE_WINDOW_MS = 8000;
+const MAX_WAIT_MS = 60000;
+const JOIN_TICKET_TTL_SECONDS = 90;
+const MAX_PLAYERS = 8;
+const MIN_PLAYERS = 2;
+
+function json(data, status) {
+  return new Response(JSON.stringify(data), {
+    status: status || 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store"
+    }
+  });
+}
+
+function constantTimeEqual(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
+  let difference = 0;
+  for (let i = 0; i < left.length; i++) difference |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return difference === 0;
+}
+
+function hasBearer(request, expected) {
+  if (!expected) return false;
+  const header = request.headers.get("authorization") || "";
+  if (!header.startsWith("Bearer ")) return false;
+  return constantTimeEqual(header.slice(7), expected);
+}
+
+async function readJson(request) {
+  const raw = await request.text();
+  if (raw.length > 16384) throw new Error("request_too_large");
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error("invalid_json");
+  }
+}
+
+function validPlayerId(value) {
+  return typeof value === "string" && /^[A-Za-z0-9._:-]{3,80}$/.test(value);
+}
+
+function validMatchId(value) {
+  return typeof value === "string" && /^[A-Za-z0-9._:-]{8,80}$/.test(value);
+}
+
+function tokenFromRandomBytes(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function parseRegionMode(region, mode) {
+  const normalizedRegion = String(region || "").toLowerCase();
+  const normalizedMode = String(mode || "").toLowerCase();
+  if (!["eu", "us", "asia"].includes(normalizedRegion)) return null;
+  if (normalizedMode !== "core-breach") return null;
+  return { region: normalizedRegion, mode: normalizedMode };
+}
+
+function getServerEndpoint(env) {
+  const host = String(env.GAME_SERVER_HOST || "").trim();
+  const port = Number.parseInt(String(env.GAME_SERVER_PORT || "7777"), 10);
+  if (!host || host.includes("/") || host.includes("://") || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+  return { address: host, port };
+}
+
+export class QueueCoordinator extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.env = env;
+    ctx.blockConcurrencyWhile(async () => {
+      ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS queue_entries (" +
+        "player_id TEXT PRIMARY KEY, queued_at INTEGER NOT NULL, match_id TEXT, matched_at INTEGER)"
+      );
+      ctx.storage.sql.exec(
+        "CREATE INDEX IF NOT EXISTS idx_queue_waiting ON queue_entries(match_id, queued_at)"
+      );
+      ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS matches (" +
+        "match_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, player_ids_json TEXT NOT NULL, provisioned INTEGER NOT NULL DEFAULT 0)"
+      );
+    });
+  }
+
+  async enqueue(playerId) {
+    if (!validPlayerId(playerId)) throw new Error("invalid_player_id");
+    const now = Date.now();
+    this.ctx.storage.sql.exec(
+      "DELETE FROM queue_entries WHERE match_id IS NULL AND queued_at < ?",
+      now - MAX_WAIT_MS
+    );
+    this.ctx.storage.sql.exec(
+      "INSERT OR IGNORE INTO queue_entries(player_id, queued_at, match_id, matched_at) VALUES(?, ?, NULL, NULL)",
+      playerId,
+      now
+    );
+
+    const waiting = this.ctx.storage.sql.exec(
+      "SELECT COUNT(*) AS count FROM queue_entries WHERE match_id IS NULL"
+    ).one().count;
+
+    if (waiting >= MAX_PLAYERS) {
+      await this.formMatch();
+    } else if (waiting > 0) {
+      await this.ctx.storage.setAlarm(now + QUEUE_WINDOW_MS);
+    }
+
+    return await this.getStatus(playerId);
+  }
+
+  async leave(playerId) {
+    if (!validPlayerId(playerId)) throw new Error("invalid_player_id");
+    const existing = this.ctx.storage.sql.exec(
+      "SELECT match_id FROM queue_entries WHERE player_id = ?",
+      playerId
+    ).toArray()[0];
+    if (existing && existing.match_id) return { state: "matched", matchId: existing.match_id };
+
+    this.ctx.storage.sql.exec(
+      "DELETE FROM queue_entries WHERE player_id = ? AND match_id IS NULL",
+      playerId
+    );
+    const waiting = this.ctx.storage.sql.exec(
+      "SELECT COUNT(*) AS count FROM queue_entries WHERE match_id IS NULL"
+    ).one().count;
+    if (waiting === 0) await this.ctx.storage.deleteAlarm();
+    return { state: "left" };
+  }
+
+  async getStatus(playerId) {
+    if (!validPlayerId(playerId)) throw new Error("invalid_player_id");
+    const row = this.ctx.storage.sql.exec(
+      "SELECT player_id, queued_at, match_id, matched_at FROM queue_entries WHERE player_id = ?",
+      playerId
+    ).toArray()[0];
+    if (!row) return { state: "not_queued", playerId };
+
+    if (!row.match_id) {
+      return {
+        state: "waiting",
+        playerId,
+        queuedAt: row.queued_at,
+        queueSize: this.ctx.storage.sql.exec(
+          "SELECT COUNT(*) AS count FROM queue_entries WHERE match_id IS NULL"
+        ).one().count
+      };
+    }
+
+    const match = this.ctx.storage.sql.exec(
+      "SELECT match_id, player_ids_json, provisioned FROM matches WHERE match_id = ?",
+      row.match_id
+    ).toArray()[0];
+    if (!match) return { state: "provisioning", playerId, matchId: row.match_id };
+
+    if (!match.provisioned) {
+      await this.ensureRoomProvisioned(match);
+    }
+
+    return {
+      state: "matched",
+      playerId,
+      matchId: match.match_id,
+      playerCount: JSON.parse(match.player_ids_json).length,
+      matchedAt: row.matched_at
+    };
+  }
+
+  async alarm() {
+    await this.formMatch();
+    const now = Date.now();
+    this.ctx.storage.sql.exec(
+      "DELETE FROM queue_entries WHERE match_id IS NULL AND queued_at < ?",
+      now - MAX_WAIT_MS
+    );
+    const waiting = this.ctx.storage.sql.exec(
+      "SELECT COUNT(*) AS count FROM queue_entries WHERE match_id IS NULL"
+    ).one().count;
+
+    if (waiting > 0) {
+      await this.ctx.storage.setAlarm(now + QUEUE_WINDOW_MS);
+    }
+  }
+
+  async formMatch() {
+    const waiting = this.ctx.storage.sql.exec(
+      "SELECT player_id, queued_at FROM queue_entries WHERE match_id IS NULL ORDER BY queued_at ASC LIMIT ?",
+      MAX_PLAYERS
+    ).toArray();
+    if (waiting.length < MIN_PLAYERS) return null;
+
+    const matchId = crypto.randomUUID();
+    const playerIds = waiting.map((entry) => entry.player_id);
+    const now = Date.now();
+    const placeholders = playerIds.map(() => "?").join(",");
+
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        "INSERT INTO matches(match_id, created_at, player_ids_json, provisioned) VALUES(?, ?, ?, 0)",
+        matchId,
+        now,
+        JSON.stringify(playerIds)
+      );
+      const assigned = this.ctx.storage.sql.exec(
+        "UPDATE queue_entries SET match_id = ?, matched_at = ? " +
+        "WHERE match_id IS NULL AND player_id IN (" + placeholders + ") RETURNING player_id",
+        matchId,
+        now,
+        ...playerIds
+      ).toArray();
+      if (assigned.length !== playerIds.length) throw new Error("queue_assignment_conflict");
+    });
+
+    await this.ensureRoomProvisioned({
+      match_id: matchId,
+      player_ids_json: JSON.stringify(playerIds),
+      provisioned: 0
+    });
+    return { matchId, playerIds };
+  }
+
+  async ensureRoomProvisioned(match) {
+    if (Number(match.provisioned) === 1) return;
+    const playerIds = JSON.parse(match.player_ids_json);
+    await this.env.MATCH_ROOMS.getByName(match.match_id).initializePlayers(match.match_id, playerIds);
+    this.ctx.storage.sql.exec(
+      "UPDATE matches SET provisioned = 1 WHERE match_id = ?",
+      match.match_id
+    );
+  }
+}
+
+export class MatchRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS match_players (" +
+        "player_id TEXT PRIMARY KEY, match_id TEXT NOT NULL, joined_at INTEGER NOT NULL)"
+      );
+      ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS join_tickets (" +
+        "ticket_hash TEXT PRIMARY KEY, ticket_value TEXT NOT NULL, player_id TEXT NOT NULL, " +
+        "match_id TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER)"
+      );
+      ctx.storage.sql.exec(
+        "CREATE INDEX IF NOT EXISTS idx_tickets_player ON join_tickets(match_id, player_id, expires_at)"
+      );
+    });
+  }
+
+  initializePlayers(matchId, playerIds) {
+    if (!validMatchId(matchId) || !Array.isArray(playerIds) ||
+        playerIds.length < MIN_PLAYERS || playerIds.length > MAX_PLAYERS ||
+        !playerIds.every(validPlayerId) || new Set(playerIds).size !== playerIds.length) {
+      throw new Error("invalid_match_members");
+    }
+
+    const existing = this.ctx.storage.sql.exec(
+      "SELECT player_id FROM match_players WHERE match_id = ? ORDER BY player_id",
+      matchId
+    ).toArray().map((row) => row.player_id).sort();
+    const expected = playerIds.slice().sort();
+
+    if (existing.length > 0) {
+      if (existing.length !== expected.length || existing.some((id, index) => id !== expected[index])) {
+        throw new Error("match_members_are_immutable");
+      }
+      return { initialized: true, playerCount: existing.length };
+    }
+
+    this.ctx.storage.transactionSync(() => {
+      for (const playerId of playerIds) {
+        this.ctx.storage.sql.exec(
+          "INSERT INTO match_players(player_id, match_id, joined_at) VALUES(?, ?, ?)",
+          playerId,
+          matchId,
+          Date.now()
+        );
+      }
+    });
+    return { initialized: true, playerCount: playerIds.length };
+  }
+
+  async issueTicket(matchId, playerId, ttlSeconds) {
+    if (!validMatchId(matchId) || !validPlayerId(playerId)) throw new Error("invalid_ticket_request");
+    const member = this.ctx.storage.sql.exec(
+      "SELECT player_id FROM match_players WHERE match_id = ? AND player_id = ?",
+      matchId,
+      playerId
+    ).toArray()[0];
+    if (!member) throw new Error("player_not_in_match");
+
+    const ttl = Math.max(30, Math.min(180, Number(ttlSeconds) || JOIN_TICKET_TTL_SECONDS));
+    const now = Date.now();
+    const expiresAt = now + ttl * 1000;
+    const randomBytes = crypto.getRandomValues(new Uint8Array(32));
+    const candidateTicket = tokenFromRandomBytes(randomBytes);
+    const candidateHash = await sha256Hex(candidateTicket);
+
+    return this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        "DELETE FROM join_tickets WHERE match_id = ? AND player_id = ? AND consumed_at IS NULL AND expires_at <= ?",
+        matchId,
+        playerId,
+        now
+      );
+      const existing = this.ctx.storage.sql.exec(
+        "SELECT ticket_value, expires_at FROM join_tickets " +
+        "WHERE match_id = ? AND player_id = ? AND consumed_at IS NULL AND expires_at > ? " +
+        "ORDER BY expires_at DESC LIMIT 1",
+        matchId,
+        playerId,
+        now
+      ).toArray()[0];
+      if (existing) return { ticket: existing.ticket_value, expiresAt: existing.expires_at };
+
+      this.ctx.storage.sql.exec(
+        "INSERT INTO join_tickets(ticket_hash, ticket_value, player_id, match_id, expires_at, consumed_at) " +
+        "VALUES(?, ?, ?, ?, ?, NULL)",
+        candidateHash,
+        candidateTicket,
+        playerId,
+        matchId,
+        expiresAt
+      );
+      return { ticket: candidateTicket, expiresAt };
+    });
+  }
+
+  async consumeTicket(matchId, ticket) {
+    if (!validMatchId(matchId) || typeof ticket !== "string" || ticket.length < 32 || ticket.length > 128) {
+      return { approved: false, reason: "invalid_ticket" };
+    }
+    const hash = await sha256Hex(ticket);
+    const now = Date.now();
+    const row = this.ctx.storage.sql.exec(
+      "UPDATE join_tickets SET consumed_at = ? " +
+      "WHERE ticket_hash = ? AND match_id = ? AND expires_at > ? AND consumed_at IS NULL " +
+      "RETURNING player_id, expires_at",
+      now,
+      hash,
+      matchId,
+      now
+    ).toArray()[0];
+
+    if (!row) return { approved: false, reason: "expired_or_already_used" };
+    return {
+      approved: true,
+      playerId: row.player_id,
+      matchId,
+      expiresAt: row.expires_at
+    };
+  }
+
+  closeMatch(matchId) {
+    this.ctx.storage.sql.exec(
+      "UPDATE join_tickets SET consumed_at = ? WHERE match_id = ? AND consumed_at IS NULL",
+      Date.now(),
+      matchId
+    );
+    return { closed: true };
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const method = request.method.toUpperCase();
+
+    if (path === "/health" && method === "GET") {
+      return json({ service: "ar-strike-matchmaking", status: "ok", version: 1 }, 200);
+    }
+
+    if (path === "/internal/tickets/consume" && method === "POST") {
+      if (!hasBearer(request, env.GAME_SERVER_SERVICE_TOKEN)) {
+        return json({ error: "unauthorized" }, 401);
+      }
+      try {
+        const body = await readJson(request);
+        if (!validMatchId(body.matchId) || typeof body.ticket !== "string") {
+          return json({ error: "invalid_request" }, 400);
+        }
+        const result = await env.MATCH_ROOMS.getByName(body.matchId).consumeTicket(body.matchId, body.ticket);
+        if (!result.approved) return json(result, 401);
+        return json(result, 200);
+      } catch (error) {
+        const code = error && error.message === "request_too_large" ? 413 : 400;
+        return json({ error: "ticket_validation_failed", detail: code === 413 ? "request_too_large" : "invalid_request" }, code);
+      }
+    }
+
+    const queueRoute = path.match(/^\/internal\/queue\/([^/]+)\/([^/]+)\/(join|leave|status)$/);
+    if (queueRoute) {
+      if (!hasBearer(request, env.MATCHMAKING_SERVICE_TOKEN)) {
+        return json({ error: "unauthorized" }, 401);
+      }
+      const route = parseRegionMode(decodeURIComponent(queueRoute[1]), decodeURIComponent(queueRoute[2]));
+      if (!route) return json({ error: "unsupported_region_or_mode" }, 400);
+      const queue = env.MATCH_QUEUES.getByName(route.region + ":" + route.mode);
+      try {
+        let playerId;
+        let status;
+        if (queueRoute[3] === "status" && method === "GET") {
+          playerId = url.searchParams.get("playerId");
+          status = await queue.getStatus(playerId);
+        } else if (queueRoute[3] === "join" && method === "POST") {
+          const body = await readJson(request);
+          playerId = body.playerId;
+          status = await queue.enqueue(playerId);
+        } else if (queueRoute[3] === "leave" && method === "POST") {
+          const body = await readJson(request);
+          playerId = body.playerId;
+          status = await queue.leave(playerId);
+        } else {
+          return json({ error: "method_not_allowed" }, 405);
+        }
+
+        if (status.state !== "matched") return json(status, 200);
+        const endpoint = getServerEndpoint(env);
+        if (!endpoint) {
+          return json({
+            state: "matched_waiting_for_server",
+            playerId,
+            matchId: status.matchId,
+            playerCount: status.playerCount
+          }, 202);
+        }
+
+        const ticket = await env.MATCH_ROOMS.getByName(status.matchId)
+          .issueTicket(status.matchId, playerId, JOIN_TICKET_TTL_SECONDS);
+        return json({
+          state: "ready",
+          playerId,
+          matchId: status.matchId,
+          playerCount: status.playerCount,
+          serverAddress: endpoint.address,
+          serverPort: endpoint.port,
+          joinTicket: ticket.ticket,
+          ticketExpiresAt: ticket.expiresAt
+        }, 200);
+      } catch (error) {
+        const message = error && error.message ? error.message : "internal_error";
+        const code = message === "invalid_player_id" ? 400 : 500;
+        return json({ error: code === 400 ? message : "matchmaking_internal_error" }, code);
+      }
+    }
+
+    const closeRoute = path.match(/^\/internal\/matches\/([^/]+)\/close$/);
+    if (closeRoute && method === "POST") {
+      if (!hasBearer(request, env.MATCHMAKING_SERVICE_TOKEN)) {
+        return json({ error: "unauthorized" }, 401);
+      }
+      const matchId = decodeURIComponent(closeRoute[1]);
+      if (!validMatchId(matchId)) return json({ error: "invalid_match_id" }, 400);
+      await env.MATCH_ROOMS.getByName(matchId).closeMatch(matchId);
+      return json({ closed: true, matchId }, 200);
+    }
+
+    return json({ error: "not_found" }, 404);
+  }
+};

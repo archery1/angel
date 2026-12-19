@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ar-strike-matchmaking",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-19",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      { "name": "MATCH_QUEUES", "class_name": "QueueCoordinator" },
+      { "name": "MATCH_ROOMS", "class_name": "MatchRoom" }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["QueueCoordinator", "MatchRoom"]
+    }
+  ],
+  "vars": {
+    "GAME_SERVER_PORT": "7777"
+  }
+}
