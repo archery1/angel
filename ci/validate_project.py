@@ -306,7 +306,7 @@ print(f"Validated {len(source_files)} C# files, NGO/Transport package versions, 
 print("This is repository/source validation only; Unity Editor compilation, scene/prefab generation, Android device testing and public dedicated-server connectivity remain separate release gates.")
 
 
-// Mobile input lifecycle and multi-touch regression guards.
+# Mobile input lifecycle and multi-touch regression guards.
 joystick = read("Assets/ARStrike/Scripts/UI/VirtualJoystick.cs")
 for required in ("OnApplicationFocus", "OnApplicationPause", "ResetInputState",
                  "activePointerId = int.MinValue", "Value = Vector2.zero"):
@@ -330,7 +330,7 @@ for required in ("activePointerId = eventData.pointerId",
     assert required in network_button, f"Missing multiplayer mobile button input guard: {required}"
 
 
-// Server-side stale-input timeout regression guard.
+# Server-side stale-input timeout regression guard.
 network_player = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkPlayer.cs")
 assert "ServerInputTimeoutSeconds = 0.75f" in network_player, "Server input must have a bounded stale-input timeout"
 stale_input_block = network_player[network_player.index("private void SimulateServerMovement()"):]
