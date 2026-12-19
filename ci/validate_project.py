@@ -85,6 +85,22 @@ for required in ("CreateNetworkPlayerPrefab", "CreateSoldierModel", "CreateThird
                  "M_ContainerBlue", "M_Vest", "M_WeaponAccent", "CreateArenaLight"):
     assert required in arena_art, f"Missing generated arena/player-art feature: {required}"
 
+visual_upgrade = read("Assets/ARStrike/Editor/ARStrikeVisualUpgradeBuilder.cs")
+for required in ("EnrichSoldier", "EnrichThirdPersonWeapons", "EnrichArena",
+                 "Operator_Equipment_Details", "Weapon_Detail_Set", "Industrial_Art_Detail_Set",
+                 "Knee_Pad_", "Radio_Antenna", "Precision_Optic_Tube",
+                 "Upgrade Existing Arena and Player Visuals", "PrefabUtility.LoadPrefabContents",
+                 "EditorSceneManager.OpenScene"):
+    assert required in visual_upgrade, f"Missing generated tactical visual upgrade: {required}"
+assert "ARStrikeVisualUpgradeBuilder.EnrichSoldier(player.transform)" in arena_art
+assert "ARStrikeVisualUpgradeBuilder.EnrichThirdPersonWeapons(player.transform)" in arena_art
+assert "ARStrikeVisualUpgradeBuilder.EnrichArena(root.transform)" in arena_art
+
+network_player = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkPlayer.cs")
+for required in ("View_Glove_Knuckle_Right", "View_Foregrip", "View_Charging_Handle",
+                 "View_Rear_Sight", "View_Reflex_Optic", "View_Precision_Optic"):
+    assert required in network_player, f"Missing first-person weapon detail: {required}"
+
 network_player = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkPlayer.cs")
 for required in ("ammoByWeapon", "liveFreeWeaponSwap", "CreateLocalViewModel",
                  "ApplyWeaponVisual", "HandleVestChanged", "HandleCoreCarrierChanged",

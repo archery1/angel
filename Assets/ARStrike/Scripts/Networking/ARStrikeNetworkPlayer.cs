@@ -467,9 +467,56 @@ namespace ARStrike.Networking
                     new Vector3(0.075f, gunY + 0.085f, gunZ + 0.035f),
                     new Vector3(0.07f, 0.035f, receiverLength + barrelLength * 0.30f), metal);
                 if (marksman)
-                    CreateViewPart(PrimitiveType.Cube, "View_Optic", viewModelRoot,
-                        new Vector3(0.075f, gunY + 0.17f, gunZ + 0.02f),
-                        new Vector3(0.10f, 0.11f, 0.20f), accent);
+                    CreateViewPart(PrimitiveType.Cube, "View_Optic_Mount", viewModelRoot,
+                        new Vector3(0.075f, gunY + 0.105f, gunZ + 0.02f),
+                        new Vector3(0.11f, 0.045f, 0.21f), metal);
+            }
+
+
+            // Low-cost first-person detail pass: tactile rails, controls, sights and glove trim.
+            CreateViewPart(PrimitiveType.Cube, "View_Right_Cuff", viewModelRoot,
+                new Vector3(0.20f, -0.24f, -0.13f), new Vector3(0.17f, 0.13f, 0.07f), metal);
+            CreateViewPart(PrimitiveType.Cube, "View_Left_Cuff", viewModelRoot,
+                new Vector3(-0.15f, -0.27f, 0.02f), new Vector3(0.16f, 0.12f, 0.07f), metal);
+            CreateViewPart(PrimitiveType.Cube, "View_Glove_Knuckle_Right", viewModelRoot,
+                new Vector3(0.15f, -0.105f, 0.34f), new Vector3(0.095f, 0.035f, 0.06f), metal);
+            CreateViewPart(PrimitiveType.Cube, "View_Glove_Knuckle_Left", viewModelRoot,
+                new Vector3(-0.08f, -0.095f, 0.42f), new Vector3(0.095f, 0.035f, 0.06f), metal);
+
+            if (!pistol)
+            {
+                CreateViewPart(PrimitiveType.Cube, "View_Left_Handguard_Rail", viewModelRoot,
+                    new Vector3(-0.018f, gunY + 0.005f, gunZ + 0.22f),
+                    new Vector3(0.025f, 0.07f, 0.25f), metal);
+                CreateViewPart(PrimitiveType.Cube, "View_Right_Handguard_Rail", viewModelRoot,
+                    new Vector3(0.168f, gunY + 0.005f, gunZ + 0.22f),
+                    new Vector3(0.025f, 0.07f, 0.25f), metal);
+                CreateViewPart(PrimitiveType.Cube, "View_Foregrip", viewModelRoot,
+                    new Vector3(0.075f, gunY - 0.15f, gunZ + 0.22f),
+                    new Vector3(0.075f, 0.17f, 0.08f), body);
+                CreateViewPart(PrimitiveType.Cube, "View_Front_Sight", viewModelRoot,
+                    new Vector3(0.075f, gunY + 0.13f, gunZ + receiverLength * 0.5f + barrelLength * 0.22f),
+                    new Vector3(0.045f, 0.07f, 0.035f), metal);
+            }
+
+            CreateViewPart(PrimitiveType.Cube, "View_Rear_Sight", viewModelRoot,
+                new Vector3(0.075f, gunY + 0.13f, gunZ - receiverLength * 0.34f),
+                new Vector3(0.055f, 0.07f, 0.04f), metal);
+            CreateViewPart(PrimitiveType.Cube, "View_Charging_Handle", viewModelRoot,
+                new Vector3(-0.012f, gunY + 0.055f, gunZ - 0.055f),
+                new Vector3(0.055f, 0.035f, 0.07f), metal);
+            if (marksman)
+            {
+                GameObject optic = CreateViewPart(PrimitiveType.Cylinder, "View_Precision_Optic",
+                    viewModelRoot, new Vector3(0.075f, gunY + 0.17f, gunZ + 0.02f),
+                    new Vector3(0.052f, 0.16f, 0.052f), accent);
+                optic.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            }
+            else if (!pistol)
+            {
+                CreateViewPart(PrimitiveType.Cube, "View_Reflex_Optic",
+                    viewModelRoot, new Vector3(0.075f, gunY + 0.16f, gunZ + 0.02f),
+                    new Vector3(0.09f, 0.065f, 0.12f), accent);
             }
 
             viewModelRoot.gameObject.SetActive(IsAlive);

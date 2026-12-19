@@ -42,6 +42,8 @@ namespace ARStrike.Editor
 
             CreateSoldierModel(player.transform);
             CreateThirdPersonWeapons(player.transform);
+            ARStrikeVisualUpgradeBuilder.EnrichSoldier(player.transform);
+            ARStrikeVisualUpgradeBuilder.EnrichThirdPersonWeapons(player.transform);
 
             GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(player, prefabPath);
             Object.DestroyImmediate(player);
@@ -89,6 +91,7 @@ namespace ARStrike.Editor
             CreateCoreSite(root.transform, "Core_Site_B", "B", 1, new Vector3(23f, 0.08f, 17f), "M_SiteB");
             CreateSpawnPoints(root.transform, TeamSide.Red);
             CreateSpawnPoints(root.transform, TeamSide.Blue);
+            ARStrikeVisualUpgradeBuilder.EnrichArena(root.transform);
 
             CreateArenaLight(scene, root.transform);
             ConfigureEnvironment();
