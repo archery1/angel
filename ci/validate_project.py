@@ -166,6 +166,10 @@ migration = worker_config["migrations"][0]
 assert set(migration["new_sqlite_classes"]) == {"QueueCoordinator", "MatchRoom"}
 
 read("cloudflare/ar-strike-matchmaking/README.md")
+read("fleet-manager/README.md")
+read("fleet-manager/lib.mjs")
+read("fleet-manager/manager.mjs")
+read("fleet-manager/manager.test.mjs")
 read("Assets/ARStrike/Docs/CORE_BREACH_RULESET.md")
 read("Assets/ARStrike/Docs/NETWORKING_PLAN.md")
 read("ci/DomainRulesTests/ARStrike.DomainRulesTests.csproj")
