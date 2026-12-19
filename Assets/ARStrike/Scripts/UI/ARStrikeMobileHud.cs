@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 
 namespace ARStrike.UI
 {
-    /// <summary>Runtime mobile HUD: left movement stick, right look surface and combat controls.</summary>
+    /// <summary>Runtime mobile HUD: movement, look, ADS, sprint and combat controls.</summary>
     public sealed class ARStrikeMobileHud : MonoBehaviour
     {
         private FirstPersonPlayerController player;
@@ -71,7 +71,6 @@ namespace ARStrike.UI
         {
             RectTransform root = transform as RectTransform;
 
-            // Transparent right-side surface receives drag input for aiming.
             GameObject lookObject = CreateImage("Look_Area", root, new Vector2(0.35f, 0f),
                 new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.002f));
             lookObject.AddComponent<VirtualLookPad>().Configure(player);
@@ -86,6 +85,10 @@ namespace ARStrike.UI
             CreateCrosshair(root);
             CreateJoystick(root);
 
+            CreateActionButton(root, "AIM", MobileAction.Aim,
+                new Vector2(0.70f, 0.58f), new Vector2(112f, 82f));
+            CreateActionButton(root, "SPRINT", MobileAction.Sprint,
+                new Vector2(0.14f, 0.44f), new Vector2(132f, 82f));
             CreateActionButton(root, "FIRE", MobileAction.Fire,
                 new Vector2(0.86f, 0.21f), new Vector2(168f, 168f));
             CreateActionButton(root, "RELOAD", MobileAction.Reload,
@@ -144,6 +147,12 @@ namespace ARStrike.UI
                     break;
                 case MobileAction.Crouch:
                     player.SetCrouch(pressed);
+                    break;
+                case MobileAction.Aim:
+                    player.SetAimInput(pressed);
+                    break;
+                case MobileAction.Sprint:
+                    player.SetSprintInput(pressed);
                     break;
             }
         }
@@ -275,6 +284,8 @@ namespace ARStrike.UI
         Fire = 0,
         Reload = 1,
         Jump = 2,
-        Crouch = 3
+        Crouch = 3,
+        Aim = 4,
+        Sprint = 5
     }
 }
