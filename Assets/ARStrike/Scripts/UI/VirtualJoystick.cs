@@ -51,6 +51,23 @@ namespace ARStrike.UI
 
         private void OnDisable()
         {
+            ResetInputState();
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus)
+                ResetInputState();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                ResetInputState();
+        }
+
+        private void ResetInputState()
+        {
             activePointerId = int.MinValue;
             Value = Vector2.zero;
             if (knob != null)
