@@ -19,6 +19,9 @@ namespace ARStrike.UI
         private Text ammoText;
         private Text statusText;
         private float nextHudRefresh;
+        private RectTransform safeAreaRoot;
+        private Rect lastSafeArea;
+        private Vector2 lastScreenSize;
 
         public static ARStrikeMobileHud Create(
             FirstPersonPlayerController playerController,
@@ -69,7 +72,13 @@ namespace ARStrike.UI
 
         private void Build()
         {
-            RectTransform root = transform as RectTransform;
+            RectTransform canvasRect = transform as RectTransform;
+            GameObject safeAreaObject = new GameObject("Practice_Safe_Area", typeof(RectTransform));
+            safeAreaObject.transform.SetParent(canvasRect, false);
+            safeAreaRoot = safeAreaObject.GetComponent<RectTransform>();
+            ApplySafeArea();
+
+            RectTransform root = safeAreaRoot;
 
             GameObject lookObject = CreateImage("Look_Area", root, new Vector2(0.35f, 0f),
                 new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.002f));
@@ -111,8 +120,27 @@ namespace ARStrike.UI
             if (Time.unscaledTime >= nextHudRefresh)
             {
                 nextHudRefresh = Time.unscaledTime + 0.12f;
+                ApplySafeArea();
                 UpdateHud();
             }
+        }
+
+        private void ApplySafeArea()
+        {
+            if (safeAreaRoot == null || Screen.width <= 0 || Screen.height <= 0)
+                return;
+
+            Rect safe = Screen.safeArea;
+            Vector2 screenSize = new Vector2(Screen.width, Screen.height);
+            if (safe == lastSafeArea && screenSize == lastScreenSize)
+                return;
+
+            lastSafeArea = safe;
+            lastScreenSize = screenSize;
+            safeAreaRoot.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
+            safeAreaRoot.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
+            safeAreaRoot.offsetMin = Vector2.zero;
+            safeAreaRoot.offsetMax = Vector2.zero;
         }
 
         private void UpdateHud()
