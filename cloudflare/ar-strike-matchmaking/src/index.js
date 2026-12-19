@@ -409,27 +409,33 @@ export class QueueCoordinator extends DurableObject {
     ).toArray();
 
     for (const match of matches) {
-      const endpoint = await this.env.MATCH_ROOMS.getByName(match.match_id)
-        .getServerEndpoint(match.match_id);
-      if (endpoint) continue;
+      const room = this.env.MATCH_ROOMS.getByName(match.match_id);
+      const endpointState = await room.getServerEndpointState(match.match_id);
+      if (endpointState && endpointState.healthy) continue;
 
+      // A server that registered but stopped heartbeating is not the same as
+      // a match that is still waiting for its first server. Fence stale
+      // processes immediately instead of waiting for the allocator lease.
+      const staleRegisteredServer = Boolean(endpointState && endpointState.registered && !endpointState.healthy);
       const now = Date.now();
       const leaseUntil = now + 45000;
       const proposedLeaseToken = tokenFromRandomBytes(crypto.getRandomValues(new Uint8Array(32)));
       const claim = this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec(
         "INSERT INTO server_claims(match_id, worker_id, lease_until, lease_token) VALUES(?, ?, ?, ?) " +
         "ON CONFLICT(match_id) DO UPDATE SET worker_id = excluded.worker_id, lease_until = excluded.lease_until, " +
-        "lease_token = CASE WHEN server_claims.lease_until <= ? OR server_claims.lease_token = '' " +
+        "lease_token = CASE WHEN server_claims.lease_until <= ? OR server_claims.lease_token = '' OR ? = 1 " +
         "THEN excluded.lease_token ELSE server_claims.lease_token END " +
-        "WHERE server_claims.lease_until <= ? OR server_claims.worker_id = ? " +
+        "WHERE server_claims.lease_until <= ? OR server_claims.worker_id = ? OR ? = 1 " +
         "RETURNING match_id, worker_id, lease_until, lease_token",
         match.match_id,
         workerId,
         leaseUntil,
         proposedLeaseToken,
         now,
+        staleRegisteredServer ? 1 : 0,
         now,
-        workerId
+        workerId,
+        staleRegisteredServer ? 1 : 0
       ).toArray()[0]);
 
       if (claim) {
@@ -834,18 +840,33 @@ export class MatchRoom extends DurableObject {
       : { healthy: false, matchId };
   }
 
-  getServerEndpoint(matchId) {
+  getServerEndpointState(matchId) {
     if (!validMatchId(matchId)) return null;
     const now = Date.now();
     const row = this.ctx.storage.sql.exec(
-      "SELECT address, port, heartbeat_at FROM server_endpoints " +
-      "WHERE match_id = ? AND closed_at IS NULL AND heartbeat_at > ? " +
+      "SELECT address, port, registered_at, heartbeat_at FROM server_endpoints " +
+      "WHERE match_id = ? AND closed_at IS NULL " +
       "AND EXISTS (SELECT 1 FROM match_status WHERE match_status.match_id = ? AND match_status.closed_at IS NULL)",
       matchId,
-      now - 30000,
       matchId
     ).toArray()[0];
-    return row ? { address: row.address, port: row.port, heartbeatAt: row.heartbeat_at } : null;
+    if (!row) return null;
+    const healthy = row.heartbeat_at > now - 30000;
+    return {
+      registered: true,
+      healthy,
+      address: row.address,
+      port: row.port,
+      registeredAt: row.registered_at,
+      heartbeatAt: row.heartbeat_at
+    };
+  }
+
+  getServerEndpoint(matchId) {
+    const state = this.getServerEndpointState(matchId);
+    return state && state.healthy
+      ? { address: state.address, port: state.port, heartbeatAt: state.heartbeatAt }
+      : null;
   }
 
   closeMatch(matchId) {
