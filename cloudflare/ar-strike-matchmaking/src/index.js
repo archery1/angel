@@ -114,6 +114,49 @@ async function getUnityJwks(forceRefresh) {
   return document;
 }
 
+
+
+let unityProjectVerificationCache = new Map();
+
+async function verifyUnityProjectMembership(playerId, projectId, token, expiresAt) {
+  const tokenFingerprint = await sha256Hex(token);
+  const now = Date.now();
+  const cachedExpiry = unityProjectVerificationCache.get(tokenFingerprint);
+  if (cachedExpiry && cachedExpiry > now) return true;
+
+  const response = await fetch(
+    "https://player-auth.services.api.unity.com/v1/users/" + encodeURIComponent(playerId),
+    {
+      method: "GET",
+      headers: {
+        "ProjectId": projectId,
+        "Authorization": "Bearer " + token,
+        "accept": "application/json"
+      }
+    }
+  );
+
+  if (response.status === 401 || response.status === 403 || response.status === 404) {
+    return false;
+  }
+  if (!response.ok) throw new Error("unity_project_membership_unavailable");
+
+  const user = await response.json();
+  if (!user || user.id !== playerId || user.disabled === true) return false;
+
+  if (unityProjectVerificationCache.size > 1000) {
+    for (const [key, expiry] of unityProjectVerificationCache.entries()) {
+      if (expiry <= now) unityProjectVerificationCache.delete(key);
+    }
+    if (unityProjectVerificationCache.size > 1000) {
+      unityProjectVerificationCache.clear();
+    }
+  }
+
+  unityProjectVerificationCache.set(tokenFingerprint, Math.min(expiresAt * 1000, now + UNITY_JWKS_TTL_MS));
+  return true;
+}
+
 async function verifyUnityIdToken(token, env) {
   const expectedProjectId = String(env.UNITY_PROJECT_ID || "").trim();
   if (!expectedProjectId) return { ok: false, configurationMissing: true };
@@ -177,12 +220,22 @@ async function verifyUnityIdToken(token, env) {
     if (!signatureValid) return { ok: false };
 
     const now = Math.floor(Date.now() / 1000);
-    if (claims.iss !== UNITY_TOKEN_ISSUER ||
+    if ((claims.iss && claims.iss !== UNITY_TOKEN_ISSUER) ||
         !Number.isFinite(claims.exp) || claims.exp <= now ||
         !Number.isFinite(claims.nbf) || claims.nbf > now + 30 ||
         typeof claims.sub !== "string" || !validPlayerId(claims.sub) ||
-        claims.project_id !== expectedProjectId) {
+        (claims.project_id && claims.project_id !== expectedProjectId)) {
       return { ok: false };
+    }
+
+    if (!claims.project_id) {
+      const projectMember = await verifyUnityProjectMembership(
+        claims.sub,
+        expectedProjectId,
+        token,
+        claims.exp
+      );
+      if (!projectMember) return { ok: false };
     }
 
     return { ok: true, playerId: claims.sub, expiresAt: claims.exp };

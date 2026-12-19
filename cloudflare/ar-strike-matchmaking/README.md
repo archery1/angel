@@ -14,7 +14,7 @@ A dedicated Cloudflare Worker for trusted matchmaking coordination. It never sim
 
 ## Endpoints
 
-The Unity player-facing queue endpoints use the player's Unity Authentication ID/access token. The Worker verifies the RS256 signature using Unity's official JWKS, refreshes the JWKS cache every eight hours (or on unknown key ID), checks issuer, expiry, not-before, subject and exact project ID, and derives the player ID from the signed subject. It never trusts a player ID in the request body.
+The Unity player-facing queue endpoints use the player's Unity Authentication ID/access token. The Worker verifies the RS256 signature using Unity's official JWKS, refreshes the JWKS cache every eight hours (or on unknown key ID), checks expiry, not-before and subject, validates issuer when present, and binds identity to the configured project ID. If the optional project_id JWT claim is absent, it verifies the signed player against Unity's project-scoped Get Player API and caches that token's membership result until token expiry. The player ID is derived only from the signed subject. It never trusts a player ID in the request body.
 
 - `POST /v1/queue/{region}/core-breach/join` — bearer Unity Authentication ID/access token; body `{}`.
 - `GET /v1/queue/{region}/core-breach/status` — same token; player ID is derived from the verified JWT.
