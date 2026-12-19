@@ -52,12 +52,14 @@ for required in ("CharacterController", "characterController.Move(", "AddTouchLo
     assert required in movement, f"Missing player movement feature: {required}"
 
 hud = read("Assets/ARStrike/Scripts/UI/ARStrikeMobileHud.cs")
-for required in ("VirtualJoystick", "VirtualLookPad", "MobileAction.Fire", "MobileAction.Reload", "MobileAction.Crouch", "MobileAction.Jump"):
+for required in ("VirtualJoystick", "VirtualLookPad", "MobileAction.Fire", "MobileAction.Reload", "MobileAction.Crouch", "MobileAction.Jump", "CreateLobbyButton", "Back_To_Lobby_Button", "SceneManager.LoadScene"):
     assert required in hud, f"Missing mobile HUD control: {required}"
 
 builder = read("Assets/ARStrike/Editor/StarterProjectBuilder.cs")
 assert "root.AddComponent<ARStrikeGameBootstrap>()" in builder
-assert "Core_Site_A" in builder and "Core_Site_B" in builder
+assert "GeneratePracticeSceneForBatchBuild" in builder
+assert "ARStrikeArenaArtBuilder.CreateArena(scene)" in builder
+assert "ARStrike_Prototype.unity" in builder
 
 team_balancer = read("Assets/ARStrike/Scripts/Match/MatchTeamBalancer.cs")
 round_rules = read("Assets/ARStrike/Scripts/Match/MatchRoundRules.cs")
@@ -82,6 +84,7 @@ arena_art = read("Assets/ARStrike/Editor/ARStrikeArenaArtBuilder.cs")
 for required in ("CreateNetworkPlayerPrefab", "CreateSoldierModel", "CreateThirdPersonWeapons",
                  "Character_Visuals", "Core_Site", "Spawn_Red_Attackers_", "Spawn_Blue_Defenders_",
                  "M_ContainerBlue", "M_ContainerRed", "Helmet_Visor", "Weapon_Receiver",
+                 "Core_Site_A", "Core_Site_B",
                  "head.AddComponent<SphereCollider>()", "EnsureFolder(MaterialFolder)", "ResolveMaterialColor", "parent.root.gameObject.isStatic",
                  "M_ContainerBlue", "M_Vest", "M_WeaponAccent", "CreateArenaLight"):
     assert required in arena_art, f"Missing generated arena/player-art feature: {required}"
@@ -89,6 +92,7 @@ for required in ("CreateNetworkPlayerPrefab", "CreateSoldierModel", "CreateThird
 visual_upgrade = read("Assets/ARStrike/Editor/ARStrikeVisualUpgradeBuilder.cs")
 for required in ("EnrichSoldier", "EnrichThirdPersonWeapons", "EnrichArena",
                  "Operator_Equipment_Details", "Weapon_Detail_Set", "Industrial_Art_Detail_Set",
+                 "label.text = siteLetter", "Site_A_Industrial_Board_Letter",
                  "Knee_Pad_", "Radio_Antenna", "Precision_Optic_Tube",
                  "Upgrade Existing Arena and Player Visuals", "PrefabUtility.LoadPrefabContents",
                  "EditorSceneManager.OpenScene", "material.enableInstancing = true"):
@@ -169,6 +173,7 @@ assert "FindContaining" in site_volume and "bounds.ClosestPoint" in site_volume
 
 lobby_hud = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkLobbyHud.cs")
 for required in ("JoinQueueAndConnect", "LeaveQueue", "FIND MATCH", "CANCEL SEARCH",
+                 "PRACTICE RANGE", "OpenPractice", "SceneManager.LoadScene",
                  "ARSTRIKE_Lobby_Canvas", "IsListening"):
     assert required in lobby_hud, f"Missing player-facing matchmaking lobby feature: {required}"
 
@@ -230,7 +235,7 @@ migration = worker_config["migrations"][0]
 assert set(migration["new_sqlite_classes"]) == {"QueueCoordinator", "MatchRoom"}
 
 android_build = read("Assets/ARStrike/Editor/ARStrikeAndroidBuild.cs")
-for required in ("BuildDevelopmentApkBatch", "GenerateForBatchBuild()", "AndroidArchitecture.ARM64",
+for required in ("BuildDevelopmentApkBatch", "GeneratePracticeSceneForBatchBuild()", "GenerateForBatchBuild()", "AndroidArchitecture.ARM64",
                  "ScriptingImplementation.IL2CPP", "BuildOptions.Development",
                  "AR-STRIKE-Android-Development.apk", "EditorApplication.Exit(1)"):
     assert required in android_build, f"Missing reproducible Android build feature: {required}"
