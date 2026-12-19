@@ -328,3 +328,14 @@ for required in ("activePointerId = eventData.pointerId",
                  "OnApplicationFocus", "OnApplicationPause",
                  "activePointerId = int.MinValue"):
     assert required in network_button, f"Missing multiplayer mobile button input guard: {required}"
+
+
+// Server-side stale-input timeout regression guard.
+network_player = read("Assets/ARStrike/Scripts/Networking/ARStrikeNetworkPlayer.cs")
+assert "ServerInputTimeoutSeconds = 0.75f" in network_player, "Server input must have a bounded stale-input timeout"
+stale_input_block = network_player[network_player.index("private void SimulateServerMovement()"):]
+for required in ("Time.unscaledTime - lastServerInputTime > ServerInputTimeoutSeconds",
+                 "serverMoveInput = Vector2.zero", "serverSprintHeld = false",
+                 "serverAiming = false", "serverFireHeld = false",
+                 "pendingSemiAutomaticShot = false", "aimingState.Value = false"):
+    assert required in stale_input_block, f"Missing stale server input release: {required}"
